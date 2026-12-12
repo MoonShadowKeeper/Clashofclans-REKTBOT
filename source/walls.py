@@ -26,6 +26,8 @@ WALL_LOOT_BAR_READY_THRESHOLD = 0.9
 # attack and found nothing. After a search finds no wall at all, skip the wall step for this long.
 WALL_NONE_RECHECK_SECONDS = 3600
 _no_walls_until = 0.0
+_no_walls_by_village = {}
+SHARED_STATS = None          # set by farming: Builder Base walls count in the session stats too
 
 
 def _random_point_in_region(region):
@@ -138,12 +140,16 @@ def should_scroll_wall_list(vision):
     return True
 
 
-def find_wall_entry(adb, vision, pause_if_needed=None):
+def find_wall_entry(adb, vision, pause_if_needed=None, open_menu=None, new_ui=True):
+    """open_menu: opens the Build menu on the right tab (default: home village Buildings tab)."""
     pause = pause_if_needed
     v = vision
     dev = adb
     for attempt in range(2):
-        open_home_menu(dev)
+        if open_menu:
+            open_menu()
+        else:
+            open_home_menu(dev)
         can_scroll = should_scroll_wall_list(v)
         if can_scroll:
             # Scroll builder/upgrade list fully to the bottom first.
@@ -155,6 +161,11 @@ def find_wall_entry(adb, vision, pause_if_needed=None):
                 pause()
             time.sleep(1)
             wall_pos = v.find_wall_upgrade()
+            if wall_pos and new_ui:
+                print('[WALL]Found wall upgrade')
+                if select_wall_row_new_ui(dev, v, wall_pos):
+                    return True
+                wall_pos = None                # fall back to the old window below
             if wall_pos:
                 print('[WALL]Found wall upgrade')
                 click_point_raw(dev, wall_pos)
@@ -208,7 +219,8 @@ def find_wall_entry(adb, vision, pause_if_needed=None):
         if callable(pause):
             pause()
     print('[WALL]No more walls')
-    close_home_menu_and_reset(dev, v)
+    if not open_menu:
+        close_home_menu_and_reset(dev, v)
     return False
 
 
@@ -344,45 +356,231 @@ def perform_wall_upgrade(adb, vision, stats, use_gold, use_elixir):
     return None
 
 
-def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None):
+def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None, village='home'):
+    """Upgrade walls when the gold and/or elixir storage is 90 % full. village='bb' runs on the
+    Builder Base (its Build menu has a Buildings tab of its own)."""
     global _no_walls_until
     pause = pause_if_needed
     st = stats
     dev = adb
     v = vision
-    if time.time() < _no_walls_until:
+    if village == 'bb':
+        import upgrades
+
+        def open_menu():
+            upgrades.open_menu(v)
+            dev.tap(*upgrades.TABS['bb_builders'])
+            time.sleep(1.2)
+
+        def close_menu():
+            upgrades.close_menu(v)
+    else:
+        open_menu = None
+
+        def close_menu():
+            close_home_menu_and_reset(dev, v)
+    if time.time() < _no_walls_by_village.get(village, 0.0):
         return None  # FIX: no upgradeable walls on the last search (logged then)
     print('[WALL]Checking loot for wall upgrades')
-    ratios = _get_storage_fill_ratios(v)
-    gold_ratio = ratios.get('gold', 0.0)
-    elixir_ratio = ratios.get('elixir', 0.0)
-    gold_ready = gold_ratio >= WALL_LOOT_BAR_READY_THRESHOLD
-    elixir_ready = elixir_ratio >= WALL_LOOT_BAR_READY_THRESHOLD
-    if not gold_ready and not elixir_ready:
-        print('[WALL]Insufficient loot for wall upgrades, waiting for 90%')
-        return None
+    if village == 'bb':
+        # The Builder Base storage bars do not fill like the home ones (read 0 % at 591,831 gold, live
+        # 12 Dec); the counters read fine there, so the amount is compared with a setting instead.
+        need = int((cfg or {}).get('BB_WALL_MIN_LOOT', 1_000_000) or 0)
+        gold, elixir = v.read_loot()
+        gold_ready, elixir_ready = gold >= need, elixir >= need
+        if not gold_ready and not elixir_ready:
+            print(f'[WALL]Builder Base: {gold:,} gold / {elixir:,} elixir, walls start at {need:,}')
+            return None
+    else:
+        ratios = _get_storage_fill_ratios(v)
+        gold_ratio = ratios.get('gold', 0.0)
+        elixir_ratio = ratios.get('elixir', 0.0)
+        gold_ready = gold_ratio >= WALL_LOOT_BAR_READY_THRESHOLD
+        elixir_ready = elixir_ratio >= WALL_LOOT_BAR_READY_THRESHOLD
+        if not gold_ready and not elixir_ready:
+            print('[WALL]Insufficient loot for wall upgrades, waiting for 90%')
+            return None
     if gold_ready and elixir_ready:
         print('[WALL]Sufficient Gold/Elixir detected, starting wall upgrades')
     elif gold_ready:
         print('[WALL]Sufficient Gold detected, starting wall upgrades')
     else:
         print('[WALL]Sufficient Elixir detected, starting wall upgrades')
-    if gold_ready:
-        if find_wall_entry(dev, v, pause_if_needed=pause):
-            if perform_wall_upgrade(dev, v, st, use_gold=True, use_elixir=False) == 'aborted':
+    none_until = 0.0
+    for use_gold, ready in ((True, gold_ready), (False, elixir_ready)):
+        if not ready:
+            continue
+        if find_wall_entry(dev, v, pause_if_needed=pause, open_menu=open_menu):
+            if perform_wall_upgrade_new_ui(dev, v, st, use_gold=use_gold, use_elixir=not use_gold) == 'aborted':
+                close_menu()
                 return None
         else:
-            elixir_ready = False  # FIX: the list had no wall at all; the elixir pass would search it again
-            _no_walls_until = time.time() + WALL_NONE_RECHECK_SECONDS
-    if elixir_ready:
-        if find_wall_entry(dev, v, pause_if_needed=pause):
-            if perform_wall_upgrade(dev, v, st, use_gold=False, use_elixir=True) == 'aborted':
-                return None
-        else:
-            _no_walls_until = time.time() + WALL_NONE_RECHECK_SECONDS
-    if _no_walls_until > time.time():
+            # FIX: the list had no wall at all; the elixir pass would search it again
+            none_until = time.time() + WALL_NONE_RECHECK_SECONDS
+            break
+    if none_until:
+        _no_walls_by_village[village] = none_until
+        if village == 'home':
+            _no_walls_until = none_until
         print('[WALL]No upgradeable walls, skipping wall upgrades until '
-              + time.strftime('%H:%M', time.localtime(_no_walls_until)))
-    close_home_menu_and_reset(dev, v)
+              + time.strftime('%H:%M', time.localtime(none_until)))
+    close_menu()
     print('[WALL]Wall upgrades finished')
     return None
+
+# ---------------------------------------------------------------------------------------------------
+# FIX (12 Dec 2026, GitHub issue 4 "it doesn't upgrade the walls anymore"): since the game's October
+# 2026 interface update, tapping a "Wall x N" row in the Build menu keeps the menu open and shows a
+# 2x2 button grid left of it (Info / Select Row / Upgrade More / Upgrade, measured live). The old code
+# looked for the previous "select more" button in a strip above that grid, never found it and gave up
+# with "No more walls". "Upgrade More" turns the grid into -1 / +10 / +1 / Upgrade, with the total
+# cost printed above the Upgrade button (red when it cannot be paid). With gold and elixir walls there
+# is one Upgrade button per resource; the icon next to its cost tells which.
+WALL_UI_REGION = (150, 380, 1170, 900)      # left of the Build menu panel (it starts at x ~1170)
+WALL_UI_THRESHOLD = 0.72
+WALL_UI_MAX_ADD10 = 30                      # at most 300 walls per upgrade
+_WALL_UI_KEYS = ('wallui_more', 'wallui_upgrade_one', 'wallui_upgrade_multi', 'wallui_add10',
+                 'wallui_add1', 'wallui_remove')
+
+
+def _ui_find(vision, screen, key, threshold=WALL_UI_THRESHOLD):
+    """[(cx, cy, x1, y1, score), ...] of one new-UI wall button (best first, overlapping hits merged)."""
+    tpl = vision.templates.get(key)
+    if not tpl:
+        return []
+    img = tpl['img'] if isinstance(tpl, dict) else tpl
+    x1, y1, x2, y2 = WALL_UI_REGION
+    gray = cv2.cvtColor(screen[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    if gray.shape[0] < img.shape[0] or gray.shape[1] < img.shape[1]:
+        return []
+    res = cv2.matchTemplate(gray, img, cv2.TM_CCOEFF_NORMED)
+    th, tw = img.shape[:2]
+    hits = []
+    for _ in range(4):
+        _mn, score, _ml, loc = cv2.minMaxLoc(res)
+        if score < threshold:
+            break
+        hits.append((x1 + loc[0] + tw // 2, y1 + loc[1] + th // 2, x1 + loc[0], y1 + loc[1], float(score)))
+        res[max(0, loc[1] - th):loc[1] + th, max(0, loc[0] - tw):loc[0] + tw] = -1
+    return hits
+
+
+def _ui_upgrade_buttons(vision, screen):
+    """{'gold': hit, 'elixir': hit} of the Upgrade button(s) shown, by the icon next to the cost."""
+    found = {}
+    for key in ('wallui_upgrade_multi', 'wallui_upgrade_one'):
+        for hit in _ui_find(vision, screen, key):
+            res = _ui_cost_resource(screen, hit)
+            if res and res not in found:
+                found[res] = hit
+        if found:
+            break
+    return found
+
+
+def _ui_cost_box(hit):
+    """The cost line above an Upgrade button: (digits box, icon box)."""
+    _cx, _cy, x1, y1, _s = hit
+    return (x1 + 2, y1 - 30, x1 + 100, y1 - 3), (x1 + 100, y1 - 30, x1 + 124, y1 - 3)
+
+
+def _ui_cost_resource(screen, hit):
+    _digits, (ix1, iy1, ix2, iy2) = _ui_cost_box(hit)
+    roi = screen[max(0, iy1):iy2, ix1:ix2].astype(int)
+    if roi.size == 0:
+        return None
+    b, g, r = roi[..., 0], roi[..., 1], roi[..., 2]
+    gold = int(((r > 180) & (g > 150) & (b < 90)).sum())
+    elixir = int(((r > 150) & (b > 150) & (g < 110)).sum())
+    if max(gold, elixir) < 15:
+        return None
+    return 'gold' if gold >= elixir else 'elixir'
+
+
+def _ui_cost_red(vision, hit, screen=None):
+    """True when the cost above this Upgrade button is red (not enough loot). Only the digits are
+    checked: the gold icon has orange-red edges (the 2.1.14 Builder Base upgrade bug)."""
+    screen = vision.grab() if screen is None else screen
+    (x1, y1, x2, y2), _icon = _ui_cost_box(hit)
+    roi = screen[max(0, y1):y2, x1:x2].astype(int)
+    b, g, r = roi[..., 0], roi[..., 1], roi[..., 2]
+    # red digits are salmon (~B125 G130 R240, measured live); normal ones white on beige
+    return int(((r > 190) & (r - g > 70) & (r - b > 70)).sum()) >= 25
+
+
+def _ui_cost_crop(vision, hit):
+    (x1, y1, x2, y2), _icon = _ui_cost_box(hit)
+    return vision.grab()[max(0, y1):y2, x1:x2].copy()
+
+
+def select_wall_row_new_ui(dev, vision, wall_pos):
+    """Tap a "Wall x N" row and press "Upgrade More". True when the -1/+10/+1/Upgrade grid (or a single
+    Upgrade button, when that level has one wall) is showing."""
+    click_point_raw(dev, (int(wall_pos[0]) + 100, int(wall_pos[1])))
+    time.sleep(1.5)
+    screen = vision.grab()
+    more = _ui_find(vision, screen, 'wallui_more')
+    if more:
+        click_point_raw(dev, more[0][:2])
+        time.sleep(1.0)
+        screen = vision.grab()
+    if _ui_upgrade_buttons(vision, screen):
+        return True
+    print('[WALL]Wall buttons not found after selecting the row')
+    return False
+
+
+def perform_wall_upgrade_new_ui(dev, vision, stats, use_gold, use_elixir, dry_run=False):
+    """Add walls of the selected level while the total stays affordable, then upgrade them.
+    Returns the number of walls upgraded (0 = none), or 'aborted'."""
+    screen = vision.grab()
+    buttons = _ui_upgrade_buttons(vision, screen)
+    resource = 'gold' if use_gold and 'gold' in buttons else 'elixir' if use_elixir and 'elixir' in buttons else None
+    if resource is None:
+        print(f'[WALL]No {"gold" if use_gold else "elixir"} upgrade button for these walls')
+        return 0
+    upgrade = buttons[resource]
+    add10 = _ui_find(vision, screen, 'wallui_add10')
+    add1 = _ui_find(vision, screen, 'wallui_add1')
+    remove = _ui_find(vision, screen, 'wallui_remove')
+    count = 1
+    if _ui_cost_red(vision, upgrade, screen):
+        print(f'[WALL]Not enough {resource} for one wall')
+        return 'aborted'
+    # +10 while affordable, then +1 up to the limit, then -1 back to an affordable total.
+    for button, step, limit in ((add10, 10, WALL_UI_MAX_ADD10), (add1, 1, 9)):
+        if not button:
+            continue
+        for _ in range(limit):
+            before = _ui_cost_crop(vision, upgrade)
+            click_point_raw(dev, button[0][:2])
+            time.sleep(0.45)
+            if cv2.absdiff(before, _ui_cost_crop(vision, upgrade)).mean() < 1.0:
+                break                                   # no more walls of this level
+            count += step
+            if _ui_cost_red(vision, upgrade):
+                break
+        if _ui_cost_red(vision, upgrade):
+            break
+    guard = 0
+    while _ui_cost_red(vision, upgrade) and remove and count > 1 and guard < 40:
+        click_point_raw(dev, remove[0][:2])
+        count -= 1
+        guard += 1
+        time.sleep(0.35)
+    if _ui_cost_red(vision, upgrade):
+        print('[WALL]Total cost still red, aborting')
+        return 'aborted'
+    if dry_run:
+        print(f'[WALL]Dry run: would upgrade {count} wall(s) with {resource} at {upgrade[:2]}')
+        return count
+    print(f'[WALL]Upgrading {count} wall(s) with {resource}')
+    click_point_raw(dev, upgrade[:2])
+    time.sleep(1.2)
+    okay = vision.match_template(vision.grab(), 'okay_button', 0.85)
+    if okay:                                            # some versions ask to confirm
+        click_point(dev, okay)
+        time.sleep(1.0)
+    if stats:
+        stats.walls_upgraded += count
+    return count

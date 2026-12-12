@@ -640,18 +640,39 @@ def main(stats):
                     start_profile = active_profiles[current_profile_index]
                     _set_runtime_recovery_state(profile=start_profile)
                     print(f'[PROFILES]Starting on {start_profile}')
-                    if not profile_manager.switch_to_profile(start_profile):
+                    # FIX (12 Dec, GitHub issue 6): one failed switch at start-up ran a recovery and then
+                    # returned, which ended the whole session. Now: recovery, wait for the village, try
+                    # again (3 tries); after that keep farming on the village that is loaded and say so.
+                    switched = False
+                    for switch_try in range(3):
+                        if profile_manager.switch_to_profile(start_profile):
+                            switched = True
+                            break
                         recovery.run(adb, vision, pause_if_needed)
-                        return None
+                        home_by = time.time() + 60
+                        while time.time() < home_by and not vision.is_home_village():
+                            pause_if_needed()
+                            try:
+                                from actions import dismiss_home_popups
+                                dismiss_home_popups(adb, vision)
+                            except Exception:
+                                pass
+                            time.sleep(2)
+                    if not switched:
+                        print(f'[PROFILES] Could not open the account list to switch to {start_profile} '
+                              '(3 tries). Carrying on with the village that is loaded now. If this keeps '
+                              'happening, check Settings -> Multi-Account: the account names/pictures may '
+                              'need calibrating again, and see the profile_list_missing screens in logs/.')
                     time.sleep(3)
-                    profile_config = config_manager.load(start_profile)
-                    merged = global_config.copy()
-                    merged.update(profile_config)
-                    active_config = merged
-                    apply_config(active_config)
-                    vision.apply_runtime_config(active_config)
-                    BotControl.emit_config(active_config, start_profile)
-                    clan_games.active_config = active_config
+                    if switched:
+                        profile_config = config_manager.load(start_profile)
+                        merged = global_config.copy()
+                        merged.update(profile_config)
+                        active_config = merged
+                        apply_config(active_config)
+                        vision.apply_runtime_config(active_config)
+                        BotControl.emit_config(active_config, start_profile)
+                        clan_games.active_config = active_config
                     last_profile_switch = time.time()
 
             # ---- Main loop ----

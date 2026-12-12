@@ -377,7 +377,7 @@ def _bb_chores(vision, cfg):
     import upgrades
     if cfg.get('COLLECT_RESOURCES', False):
         collect.run_bb(vision)
-    if upgrades.due(cfg, 'bb_builders') or upgrades.due(cfg, 'bb_lab'):
+    if upgrades.due(cfg, 'bb_builders') or upgrades.due(cfg, 'bb_lab') or upgrades.due(cfg, 'bb_walls'):
         upgrades.run_bb(vision, cfg)
         zoom_out()
 
@@ -404,6 +404,9 @@ def run_only(adb, vision, cfg, stats=None, pause_if_needed=None):
 
     Runs BB_ATTACKS_PER_VISIT battles, then returns so the caller can run the scheduler / end
     conditions. Returns 'done' or 'RECOVERY'."""
+    if stats is not None:
+        import walls
+        walls.SHARED_STATS = stats
     if not go_to_builder_base(vision):
         return 'skipped' if not _on_bb(vision) else 'RECOVERY'
     _close_dialogs(vision)

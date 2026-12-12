@@ -412,6 +412,27 @@ def screenshot():
 
 
 def recorded_frame(seconds=1):
+    """One frame of the screen from a screen recording, scaled to the screenshot size.
+
+    FIX (12 Dec, GitHub issue 6): some emulators record at another size than the screen (the
+    video encoder has a maximum), so the account list never matched the saved account pictures; a
+    one-second recording also came back unreadable now and then ("moov atom not found"). The frame is
+    scaled to the screen size and a failed recording is tried once more, two seconds long."""
+    frame = _recorded_frame_once(seconds)
+    if frame is None:
+        frame = _recorded_frame_once(max(2, int(seconds) + 1))
+    if frame is None:
+        return None
+    try:
+        shot = screenshot()
+        if shot is not None and frame.shape[:2] != shot.shape[:2]:
+            frame = cv2.resize(frame, (shot.shape[1], shot.shape[0]), interpolation=cv2.INTER_LINEAR)
+    except Exception:
+        pass
+    return frame
+
+
+def _recorded_frame_once(seconds=1):
     """One frame of the screen taken with `screenrecord` (BGR image), or None when that fails.
 
     FIX (21 Nov): on MEmu (Android 9) `screencap` does not contain the Supercell ID panel: Android

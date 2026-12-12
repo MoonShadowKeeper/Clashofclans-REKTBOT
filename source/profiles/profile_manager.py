@@ -472,19 +472,33 @@ class ProfileManager:
         scroll_steps = max(1, math.ceil(profile_count / 5 * 2))
         cycles = 2  # RECON: hard-coded 2; the `retries` argument is not used
         for _cycle in range(cycles):
-            tap(*fp.HOME_OPEN_SETTINGS)
-            time.sleep(1.2)
-            tap(*fp.HOME_SETTINGS_TAB)
-            time.sleep(0.8)
-            tap(*fp.HOME_OPEN_PROFILES)
-            deadline = time.time() + 15.0
+            # FIX (12 Dec, GitHub issue 6 "not on profile screen" right after "App ready"): a window
+            # that opens just after the village loads (Welcome Back, an event or offer) took the three
+            # taps below, so the account list never opened. Close such windows first, and when the
+            # list does not show, close everything and open it once more before giving up.
             on_profile_screen = False
             frame = None
-            while time.time() < deadline:
-                frame, on_profile_screen = self._grab_profile_screen()
+            for attempt in range(2):
+                self._close_windows_before_switch()
+                tap(*fp.HOME_OPEN_SETTINGS)
+                time.sleep(1.2)
+                tap(*fp.HOME_SETTINGS_TAB)
+                time.sleep(0.8)
+                tap(*fp.HOME_OPEN_PROFILES)
+                deadline = time.time() + 15.0
+                while time.time() < deadline:
+                    frame, on_profile_screen = self._grab_profile_screen()
+                    if on_profile_screen:
+                        break
+                    time.sleep(0.25)
                 if on_profile_screen:
                     break
-                time.sleep(0.25)
+                print('[PROFILES] Account list did not open, closing windows and trying again')
+                self._save_switch_screen('profile_list_missing')
+                tap(*fp.HOME_CLOSE_PROFILES)
+                time.sleep(1.0)
+                tap(*fp.HOME_CLOSE_SETTINGS)
+                time.sleep(1.0)
             if not on_profile_screen:
                 print('[PROFILES] not on profile screen running recovery')
                 return False
@@ -519,6 +533,26 @@ class ProfileManager:
             time.sleep(1.0)
         print('\n[PROFILES] ❌ Profile not located after full cycles')
         return False
+
+    def _close_windows_before_switch(self):
+        try:
+            from actions import dismiss_home_popups
+            dismiss_home_popups(adb, self.vision)
+        except Exception as e:
+            print(f'[PROFILES] closing windows failed: {e.__class__.__name__}: {e}')
+        for _ in range(10):                      # the village may still be settling
+            if self.vision.is_home_village():
+                return
+            time.sleep(1.0)
+
+    def _save_switch_screen(self, tag):
+        try:
+            os.makedirs('logs', exist_ok=True)
+            path = os.path.join('logs', f"{tag}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.png")
+            cv2.imwrite(path, self.vision.grab())
+            print(f'[PROFILES] Screen saved to {path}')
+        except Exception:
+            pass
 
     def get_enabled_profiles(self):
         if not os.path.exists(ACTIVE_PROFILES_PATH):

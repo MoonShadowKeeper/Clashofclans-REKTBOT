@@ -154,23 +154,31 @@ def collect_bb_cart(vision):
     """Open the Builder Base Elixir Cart and collect it. Returns True when something was collected."""
     import builder_base
     from ui2_zoom import zoom_out
-    zoom_out()
-    time.sleep(0.5)
-    for pan in builder_base.BB_CORNER_PANS:
-        swipe(*pan, duration=350)
+    # FIX (12 Dec, GitHub issue 4 log: "Elixir Cart did not open" once in ten visits): the first tap
+    # can land while a collector is still selected (that tap only deselects it) or while the map is
+    # still gliding. A second try puts the camera back and taps again.
+    window = None
+    for attempt in range(2):
+        zoom_out()
         time.sleep(0.5)
-    time.sleep(0.6)
-    screen = vision.grab()
-    spot = _find_bb_cart(vision, screen) or BB_CART_POINT
-    tap(*spot)
-    time.sleep(1.5)
-    window = vision.grab()
-    if not _cart_window_open(vision, window):
+        for pan in builder_base.BB_CORNER_PANS:
+            swipe(*pan, duration=350)
+            time.sleep(0.5)
+        time.sleep(0.6)
+        screen = vision.grab()
+        spot = _find_bb_cart(vision, screen) or BB_CART_POINT
+        tap(*spot)
+        time.sleep(1.5)
+        window = vision.grab()
+        if _cart_window_open(vision, window):
+            break
+        _deselect(vision)
+        time.sleep(0.5)
+    else:
         os.makedirs('logs', exist_ok=True)
         path = os.path.join('logs', f"bb_cart_{time.strftime('%H-%M-%S')}.png")
         cv2.imwrite(path, window)
         _log(f'Builder Base Elixir Cart did not open, saved {path}')
-        _deselect(vision)
         return False
     collected = False
     if _cart_collect_green(window):

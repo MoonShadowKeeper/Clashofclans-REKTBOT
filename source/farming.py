@@ -79,6 +79,8 @@ def _battle_timeout_snapshot(vision):
 def run_farming(adb, vision, stats, active_config, pause_if_needed,
                 profile_manager=None, global_config=None, recovery=None, clan_games=None):
     cfg = active_config
+    import walls as _walls
+    _walls.SHARED_STATS = stats            # Builder Base walls count in the session stats too
     # 50% Loot Maxxing trains its own saved army (the replay's army) when a slot is set for it.
     if cfg.get('LOOTMAX_ENABLED', False) and int(cfg.get('LOOTMAX_ARMY_SLOT', CURRENT_ARMY_SLOT_INDEX)) != CURRENT_ARMY_SLOT_INDEX:
         cfg = dict(cfg, SELECTED_ARMY_SLOT=int(cfg['LOOTMAX_ARMY_SLOT']))

@@ -50,7 +50,7 @@ def _log(msg):
 def due(cfg, kind):
     key = {'builders': 'AUTO_UPGRADE_BUILDINGS', 'lab': 'AUTO_UPGRADE_LAB',
            'equipment': 'AUTO_UPGRADE_EQUIPMENT', 'pets': 'AUTO_UPGRADE_PETS',
-           'bb_builders': 'BB_AUTO_UPGRADE', 'bb_lab': 'BB_AUTO_LAB'}[kind]
+           'bb_builders': 'BB_AUTO_UPGRADE', 'bb_lab': 'BB_AUTO_LAB', 'bb_walls': 'BB_UPGRADE_WALLS'}[kind]
     return bool(cfg.get(key, False)) and time.time() >= _state['next_run'].get(kind, 0.0)
 
 
@@ -309,7 +309,8 @@ def run_tab(vision, cfg, kind, free=None, dry_run=False):
         for card in planner.order_cards(cfg, screen, find_cards(screen)):
             key_y = (scrolled, card[0] // 20)
             if (not card_affordable(screen, card) or key_y in tried_y
-                    or _signature(screen, card) in _state['skip_rows']):
+                    or _signature(screen, card) in _state['skip_rows']
+                    or not planner.card_allowed(cfg, kind, screen, card)):
                 continue
             tried_y.add(key_y)
             free_before = None if dry_run else _free_count(vision, kind, screen)
@@ -356,6 +357,21 @@ def run_bb(vision, cfg, dry_run=False):
             _state['next_run']['bb_builders'] = time.time() + INTERVAL_SECONDS
     if due(cfg, 'bb_lab'):
         total += run_tab(vision, cfg, 'bb_lab', None, dry_run)
+    if due(cfg, 'bb_walls') and not dry_run:
+        # NEW (GitHub issue 4): Builder Base walls, like the home village ones: when the gold or
+        # elixir storage is 90 % full and a builder is free (the builders kept free count: they are
+        # kept "e.g. for walls"). Tested live 12 Dec: 1 wall, 192,000 Builder Gold.
+        _state['next_run']['bb_walls'] = time.time() + planner.interval(cfg, INTERVAL_SECONDS)
+        if (vision.read_builders_free() or 0) > 0:
+            import adb as adb_module
+            import walls
+            try:
+                walls.upgrade_walls(adb_module, vision, walls.SHARED_STATS, cfg, village='bb')
+            except Exception as e:
+                _log(f'Builder Base walls failed: {e.__class__.__name__}: {e}')
+                close_menu(vision)
+        else:
+            _log('Builder Base walls: no free builder')
     return total
 
 

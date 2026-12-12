@@ -284,6 +284,14 @@ SETTINGS = [
     _s('AUTO_UPGRADE_KEEP_BUILDERS', 'Keep this many builders free (e.g. for walls)', 'int', 0, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
        'Builders reserved (not used) by building auto-upgrades.', depends_on='AUTO_UPGRADE_BUILDINGS',
        min=0, max=6, step=1, widget="pro_widgets['AUTO_UPGRADE_KEEP_BUILDERS']", saved_by='update_pro_features'),
+    _s('AUTO_UPGRADE_ONLY', 'Only upgrade these (names, comma separated)', 'text', '', P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
+       'Leave empty for everything. Otherwise only Build menu rows whose name holds one of these words, '
+       'e.g. "king, queen, warden" or "eagle, inferno". Also used on the Builder Base. Needs Tesseract '
+       '(included with the installers).', depends_on='AUTO_UPGRADE_BUILDINGS'),
+    _s('AUTO_UPGRADE_MIN_COST', 'Skip upgrades cheaper than (gold/elixir)', 'int', 0, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
+       '0 = off. Gold and elixir upgrades below this price are left alone, so builders go to the big '
+       'ones. Dark elixir upgrades (heroes) are never held back by it.', depends_on='AUTO_UPGRADE_BUILDINGS',
+       min=0, max=100_000_000, step=100_000),
     _s('AUTO_UPGRADE_LAB', 'Laboratory research (troops, spells, sieges)', 'bool', False, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
        'Every 30 min starts the first affordable Laboratory research.',
        widget="pro_widgets['AUTO_UPGRADE_LAB']", saved_by='update_pro_features'),
@@ -299,6 +307,12 @@ SETTINGS = [
     _s('BB_KEEP_BUILDERS', 'Keep this many Builder Base builders free', 'int', 0, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
        'Builder Base upgrades leave this many builders idle, like "Keep builders free" on the home village (asked for in GitHub issue 4).',
        depends_on='BB_AUTO_UPGRADE', min=0, max=2, step=1),
+    _s('BB_UPGRADE_WALLS', 'Upgrade Builder Base walls', 'bool', False, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
+       'On Builder Base visits, after the building upgrades, upgrades as many walls as the gold (or elixir) '
+       'pays for once it reaches the amount below. Needs a free builder; builders kept free count.', depends_on=BB_VISITS),
+    _s('BB_WALL_MIN_LOOT', 'Builder Base walls start at (gold or elixir)', 'int', 1_000_000, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
+       'Walls are only upgraded once the Builder Base gold (or elixir) is at least this much.',
+       depends_on='BB_UPGRADE_WALLS', min=0, max=50_000_000, step=100_000),
     _s('BB_AUTO_LAB', 'Builder Base Star Laboratory (on BB visits)', 'bool', False, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
        'On Builder Base visits starts an affordable Star Laboratory upgrade.', depends_on=BB_VISITS,
        widget="pro_widgets['BB_AUTO_LAB']", saved_by='update_pro_features'),
