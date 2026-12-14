@@ -213,6 +213,12 @@ def find_unknown_cards(vision, tabs, frame):
     sieges = [x for n, x, _y in known if n.startswith('siege_')]
     found = []
     for left, right in runs:
+        # FIX (14 Dec): white card art (a snow-themed card) gave a "label" inside a recognised card;
+        # the card it pointed at was the hero card next to it, read as "9x" and tapped every 12 s for
+        # the rest of the battle. A real label of another card can't sit over a recognised card.
+        mid = (left + right) / 2
+        if any(kx - 45 < mid < kx + 60 for _n, kx, _y in known):
+            continue
         x = right - right_off if right_off is not None else int((left + right) / 2 - LABEL_TO_CARD_X)
         if x < 30 or x > 1570:
             continue                             # a label cut by the screen edge (scrolled bar)

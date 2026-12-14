@@ -100,7 +100,7 @@ Everything in this README was built and tested on exactly this setup. Matching i
 
 ## Emulator setup
 
-The bot sees the game through screenshots, so the emulator screen must be **1600 x 900 (landscape) at 300 DPI**. The connection test in the app tells you if something is off.
+The bot sees the game through screenshots, so the emulator screen must be **1600 x 900 (landscape) at 300 DPI**. The connection test in the app tells you if something is off. If the emulator runs at another size (a new MEmu instance starts at 1280 x 720, 240 DPI), the bot switches Android's display to 1600 x 900 at 300 DPI when you press Start and restarts the game once. Setting it in the emulator as below is still the cleanest.
 
 | Emulator | Systems | Resolution / DPI | ADB | Bot preset & port |
 |---|---|---|---|---|

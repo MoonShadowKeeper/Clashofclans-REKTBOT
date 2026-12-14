@@ -55,7 +55,13 @@ def prepare(name, port, base_cfg=None):
         cfg = dict(base_cfg or {})
         for secret in ('SMART_TELEGRAM_ENABLED', 'SMART_WEB_ENABLED', 'SMART_FARM_INSTANCES'):
             cfg.pop(secret, None)                        # one remote / one farm list: the main bot's
-    cfg.update(EMULATOR_SELECTION='other', EMULATOR_IP='127.0.0.1', EMULATOR_PORT=str(port),
+    # MEmu instance n listens on 21503 + 10 * n: such a copy runs as 'memu', so it starts and
+    # restarts its own instance through memuc (startup._memu_instance), not the other ones.
+    selection = 'other'
+    if str((base_cfg or {}).get('EMULATOR_SELECTION', '')).lower() == 'memu' and int(port) >= 21503 \
+            and (int(port) - 21503) % 10 == 0:
+        selection = 'memu'
+    cfg.update(EMULATOR_SELECTION=selection, EMULATOR_IP='127.0.0.1', EMULATOR_PORT=str(port),
                MULTI_VILLAGE_ENABLED=False)
     cfg_path.write_text(json.dumps(cfg, indent=2), encoding='utf-8')
     return inst

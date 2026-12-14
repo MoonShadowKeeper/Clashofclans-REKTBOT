@@ -695,12 +695,66 @@ def screen_density():
     return int(found[-1]) if found else None
 
 
+GAME_PACKAGE = 'com.supercell.clashofclans'
+
+
+def _screen_size():
+    sizes = re.findall(r'(\d+)x(\d+)', adb_target(['shell', 'wm', 'size']))
+    return tuple(int(v) for v in sizes[-1]) if sizes else None     # "Override size" wins
+
+
+def fix_screen_size():
+    """Switch the Android display to 1600x900 at 300 DPI when the emulator runs at anything else.
+
+    FIX (14 Dec, GitHub issue 8): a new MEmu instance starts at 1280x720 / 240 DPI. The bot only
+    warned, then cut its screen areas out of a 720-pixel-high screenshot, got empty pictures and
+    stopped with "cv::cvtColor !_src.empty()". `wm size` / `wm density` set the size Android draws
+    at (screenshots and taps follow it, the emulator window keeps its own size), so this works on
+    any emulator. The game only picks up the new size after a restart, so it is closed when running.
+    Returns True when it changed something, False when nothing was needed, None when unknown."""
+    size = _screen_size()
+    dpi = screen_density()
+    if not size:
+        return None
+    w, h = size
+    size_ok = (max(w, h), min(w, h)) == EXPECTED_SIZE
+    dpi_ok = dpi is None or dpi == EXPECTED_DPI
+    if size_ok and dpi_ok:
+        return False
+    want = f'{EXPECTED_SIZE[0]}x{EXPECTED_SIZE[1]}' if w >= h else f'{EXPECTED_SIZE[1]}x{EXPECTED_SIZE[0]}'
+    print(f'[ADB] The emulator screen is {w}x{h} at {dpi} DPI; the bot needs 1600x900 at '
+          f'{EXPECTED_DPI} DPI. Switching the Android display to that (the emulator window keeps its size).')
+    commands = []
+    if not size_ok:
+        commands.append(f'wm size {want}')
+    if not dpi_ok:
+        commands.append(f'wm density {EXPECTED_DPI}')
+    adb_target(['shell', ' ; '.join(commands)])
+    time.sleep(2)
+    size = _screen_size()
+    dpi = screen_density()
+    if not size or (max(size), min(size)) != EXPECTED_SIZE or (dpi is not None and dpi != EXPECTED_DPI):
+        print(f'[ADB] The emulator did not accept the change (now {size} at {dpi} DPI). Set 1600x900 at '
+              f'{EXPECTED_DPI} DPI in the emulator settings (see README), restart it, then press Start again.')
+        import control
+        if control.BotControl.running:          # carrying on would only crash on the wrong-size screens
+            control.BotControl.running = False
+            raise control.BotStopped()
+        return None
+    if is_app_running(GAME_PACKAGE):
+        print('[ADB] Restarting Clash of Clans so it uses the new screen size')
+        force_stop(GAME_PACKAGE)
+        time.sleep(1)
+    return True
+
+
 def ensure_ready(timeout=240):        # a cold emulator boot can take 2+ minutes (MEmu, 11 Nov)
     global _CACHED_TARGET
     _CACHED_TARGET = None
     wait_for_device(timeout)
     ensure_connected()
     try:
+        fix_screen_size()
         check_screen_size()
     except Exception as exc:
         print(f'[ADB] Screen size check failed: {exc}')

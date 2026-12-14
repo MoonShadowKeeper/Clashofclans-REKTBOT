@@ -1320,11 +1320,11 @@ class MainWindow(QMainWindow):
             if size:
                 w, h = size
                 ok = (max(w, h), min(w, h)) == adb.EXPECTED_SIZE
-                parts.append(f'Screen {w} x {h}: ' + ('✓ correct.' if ok else '✗ set the emulator to 1600 x 900 (see README).'))
+                parts.append(f'Screen {w} x {h}: ' + ('✓ correct.' if ok else '✗ needs 1600 x 900. The bot switches it when you press Start, or set it in the emulator (see README).'))
             dpi = adb.screen_density()
             if dpi:
                 parts.append(f'Density {dpi} DPI: ' + ('✓ correct.' if dpi == adb.EXPECTED_DPI else
-                                                      f'✗ set {adb.EXPECTED_DPI} DPI (see README).'))
+                                                      f'✗ needs {adb.EXPECTED_DPI} DPI. The bot switches it when you press Start, or set it in the emulator (see README).'))
             parts.append('Clash of Clans: ' + ('✓ installed' + (' and running.' if running else '.')
                                                if installed else '✗ not installed (see README).'))
             if home is not None:

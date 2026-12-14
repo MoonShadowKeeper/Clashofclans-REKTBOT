@@ -308,8 +308,48 @@ def _resolve_emulator_executable(emulator_key=None):
     return found
 
 
+MEMU_FIRST_PORT = 21503         # MEmu instance n listens on 21503 + 10 * n
+
+
+def _memu_instance(key):
+    """(memuc.exe, instance number) for the MEmu instance on the bot's ADB port, else None.
+
+    FIX (14 Dec, GitHub issue 8): with several MEmu instances (ports 21513, 21523, ...) the bot
+    started MEmu.exe, which opens instance 0, and a recovery closed every MEmu window, including
+    the other instances. memuc starts, stops and checks one instance by its number."""
+    if key != 'memu' or os.name != 'nt':
+        return None
+    exe = _resolve_emulator_executable(key)
+    memuc = os.path.join(os.path.dirname(exe), 'memuc.exe') if exe else None
+    if not memuc or not os.path.exists(memuc):
+        return None
+    try:
+        import adb
+        port = int(adb.ADB_PORT)
+    except Exception:
+        return None
+    if port < MEMU_FIRST_PORT or (port - MEMU_FIRST_PORT) % 10:
+        return None
+    return memuc, (port - MEMU_FIRST_PORT) // 10
+
+
+def _memuc(memuc, *args, timeout=60):
+    try:
+        out = subprocess.run([memuc, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             timeout=timeout, creationflags=_SUBPROCESS_FLAGS)
+        return (out.stdout or b'').decode('utf-8', 'replace').strip()
+    except Exception as exc:
+        print(f'[STARTUP] memuc {" ".join(args)} failed: {exc}')
+        return ''
+
+
 def is_emulator_running(emulator_key=None):
     key = _normalize_emulator_key(emulator_key)
+    instance = _memu_instance(key)
+    if instance:
+        answer = _memuc(instance[0], 'isvmrunning', '-i', str(instance[1]), timeout=20)
+        if answer in ('Running', 'Not Running'):
+            return answer == 'Running'
     targets = {name.lower() for name in EMULATOR_CONFIGS[key]['process_names']}
     for proc in psutil.process_iter(['name']):
         proc_name = (proc.info.get('name') or '').lower()
@@ -318,12 +358,12 @@ def is_emulator_running(emulator_key=None):
     return False
 
 
-def _launch_detached(exe_path):
+def _launch_detached(exe_path, *args):
     """Start the emulator so it is not a child of the bot: it must survive the bot closing."""
     folder = os.path.dirname(exe_path)
     if os.name == 'nt':
         # `start` runs it from a short-lived cmd, so the emulator has no living bot parent.
-        subprocess.Popen(['cmd', '/c', 'start', '', exe_path], cwd=folder, close_fds=True,
+        subprocess.Popen(['cmd', '/c', 'start', '', exe_path, *args], cwd=folder, close_fds=True,
                          creationflags=_SUBPROCESS_FLAGS | subprocess.CREATE_NEW_PROCESS_GROUP)
     elif sys.platform == 'darwin' and '.app' in exe_path:
         subprocess.Popen(['open', exe_path[:exe_path.index('.app') + 4]])
@@ -337,13 +377,23 @@ def launch_emulator(emulator_key=None):
     exe_path = _resolve_emulator_executable(key)
     if not exe_path:
         raise FileNotFoundError(f'{display_name} executable not found')
-    print(f'[STARTUP]Launching {display_name}')
-    _launch_detached(exe_path)
+    instance = _memu_instance(key)
+    if instance:
+        print(f'[STARTUP]Launching {display_name} instance {instance[1]}')
+        _launch_detached(instance[0], 'start', '-i', str(instance[1]))
+    else:
+        print(f'[STARTUP]Launching {display_name}')
+        _launch_detached(exe_path)
     wait_for_emulator(key)
 
 
 def stop_emulator(emulator_key=None, timeout=20):
     key = _normalize_emulator_key(emulator_key)
+    instance = _memu_instance(key)
+    if instance:
+        _memuc(instance[0], 'stop', '-i', str(instance[1]), timeout=max(timeout, 60))
+        if not is_emulator_running(key):
+            return True
     targets = {name.lower() for name in EMULATOR_CONFIGS[key]['process_names']}
     procs = []
     for proc in psutil.process_iter(['pid', 'name']):

@@ -669,6 +669,14 @@ def sweep_unknown_cards(vision, tabs, th_pos):
         print(f'[DEPLOY] Unknown-card check failed: {e.__class__.__name__}: {e}')
         return
     sides = [THREE_SIDES[closest_side_index(th_pos, THREE_SIDES)]] + list(THREE_SIDES)
+    # FIX (14 Dec): since the sweep runs every 12 s while the battle ends, a card whose count never
+    # goes down (not a card at all, or one the game refuses) was dropped again and again. Such a
+    # card is left alone for the rest of the battle (a battle lasts at most about 3 minutes).
+    now = time.time()
+    given_up = {gx for gx, t in getattr(vision, '_unknown_given_up', {}).items() if now - t < 240}
+    vision._unknown_given_up = {gx: t for gx, t in getattr(vision, '_unknown_given_up', {}).items()
+                                if now - t < 240}
+    unknown = [c for c in unknown if not any(abs(c[0] - gx) < 30 for gx in given_up)]
     for x, y, n, kind in unknown:
         if kind == 'spell':
             print(f'[DEPLOY] {n}x spell card without a picture (x={x}) on the Town Hall')
@@ -678,15 +686,21 @@ def sweep_unknown_cards(vision, tabs, th_pos):
                 tap(int(th_pos[0]), int(th_pos[1]))
                 wait(0.2)
             continue
+        before = None
         for s in sides:
             left = vision.read_troop_count((x, y))
             if not left or left <= 0:
+                break
+            if before is not None and left >= before:
+                print(f'[DEPLOY] The card at x={x} still shows {left} after a drop: leaving it alone')
+                vision._unknown_given_up[x] = time.time()
                 break
             pts = _safe_points(s, closest_point_on_line_with_margin(th_pos, s, 160), 320, min(int(left), 40))
             if not pts:
                 continue
             print(f'[DEPLOY] {left}x troop card without a picture (x={x}) still in the bar - dropping it')
             deploy_troop((x, y), pts)
+            before = left
             wait(0.5)
 
 
