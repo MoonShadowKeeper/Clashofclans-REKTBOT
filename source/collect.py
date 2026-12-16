@@ -95,8 +95,16 @@ def _deselect(vision):
 BB_BUBBLES = ('collect_bubble_bb_gold', 'collect_bubble_bb_elixir')
 
 
+_bb_cart_handled = {'at': 0.0, 'collected': False}
+
+
 def run_bb(vision):
-    """Builder Base collectors (one tap per type, like the home village)."""
+    """Builder Base collectors (one tap per type, like the home village).
+
+    FIX (16 Dec, GitHub issue 4 screenshots: "opens the Elixir Cart but closes it almost immediately"):
+    a full Elixir Cart carries the same purple bubble as an elixir collector (matched at 0.78+ on the
+    reporter's screen), so this tap opened the cart window and the deselect tap closed it again. When
+    the cart window opens here, the cart is collected and its window closed properly."""
     taps = 0
     for key in BB_BUBBLES:
         hits = _find_all(vision, vision.grab(), key)
@@ -104,6 +112,11 @@ def run_bb(vision):
             tap(*hits[0])
             taps += 1
             time.sleep(0.8)
+            window = _wait_cart_window(vision, 2.0)
+            if window is not None:
+                _log('That bubble was the Elixir Cart')
+                _bb_cart_handled.update(at=time.time(), collected=_cart_from_window(vision, window))
+                continue
             _deselect(vision)
     if taps:
         _log(f'Builder Base: collected {taps} resource type(s)')
@@ -175,6 +188,8 @@ def _find_bb_cart(vision, screen):
 
 def collect_bb_cart(vision):
     """Open the Builder Base Elixir Cart and collect it. Returns True when something was collected."""
+    if time.time() - _bb_cart_handled['at'] < 30:
+        return _bb_cart_handled['collected']        # run_bb just opened and collected it
     import builder_base
     from ui2_zoom import zoom_out
     # FIX (12 Dec, GitHub issue 4 log: "Elixir Cart did not open" once in ten visits): the first tap
@@ -189,7 +204,11 @@ def collect_bb_cart(vision):
             time.sleep(0.5)
         time.sleep(0.6)
         screen = vision.grab()
-        spot = _find_bb_cart(vision, screen) or BB_CART_POINT
+        # the cart's own bubble (when it is full) is the surest spot: the cart picture differs between
+        # sceneries (0.42 on the green one, 16 Dec) and the map does not always end up in one place
+        near = [h for h in _find_all(vision, screen, 'collect_bubble_bb_elixir')
+                if abs(h[0] - BB_CART_POINT[0]) < 250 and abs(h[1] - BB_CART_POINT[1]) < 200]
+        spot = (near[0] if near else None) or _find_bb_cart(vision, screen) or BB_CART_POINT
         tap(*spot)
         time.sleep(1.0)
         opened = _wait_cart_window(vision)
@@ -205,6 +224,11 @@ def collect_bb_cart(vision):
         cv2.imwrite(path, window)
         _log(f'Builder Base Elixir Cart did not open, saved {path}')
         return False
+    return _cart_from_window(vision, window)
+
+
+def _cart_from_window(vision, window):
+    """The cart window is open (`window` is its screen): collect when Collect is green, then close it."""
     collected = False
     if _cart_collect_green(window):
         x1, y1, x2, y2 = BB_CART_COLLECT
