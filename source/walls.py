@@ -411,9 +411,13 @@ def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None, villa
         if not ready:
             continue
         if find_wall_entry(dev, v, pause_if_needed=pause, open_menu=open_menu):
-            if perform_wall_upgrade_new_ui(dev, v, st, use_gold=use_gold, use_elixir=not use_gold) == 'aborted':
+            done = perform_wall_upgrade_new_ui(dev, v, st, use_gold=use_gold, use_elixir=not use_gold)
+            if done == 'aborted':
                 close_menu()
                 return None
+            if not done:
+                close_menu()                  # the next pass opens the menu and the row again
+                time.sleep(0.8)
         else:
             # FIX: the list had no wall at all; the elixir pass would search it again
             none_until = time.time() + WALL_NONE_RECHECK_SECONDS
@@ -545,8 +549,10 @@ def perform_wall_upgrade_new_ui(dev, vision, stats, use_gold, use_elixir, dry_ru
     remove = _ui_find(vision, screen, 'wallui_remove')
     count = 1
     if _ui_cost_red(vision, upgrade, screen):
-        print(f'[WALL]Not enough {resource} for one wall')
-        return 'aborted'
+        # FIX (15 Dec, GitHub issue 4: Builder Base walls "ignore" one resource): this ended the whole
+        # wall step, so with too little gold for one wall the elixir pass never ran.
+        print(f'[WALL]Not enough {resource} for one wall, trying the other resource')
+        return 0
     # +10 while affordable, then +1 up to the limit, then -1 back to an affordable total.
     for button, step, limit in ((add10, 10, WALL_UI_MAX_ADD10), (add1, 1, 9)):
         if not button:

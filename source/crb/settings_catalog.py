@@ -259,6 +259,10 @@ SETTINGS = [
     _s('BB_ONLY', 'Builder Base battles ONLY (no home village attacks, stays on the Builder Base)', 'bool', False, P, 'Pro Features: Builder Base',
        'Skips the home village entirely: stays on the Builder Base battling back to back (scheduler/end conditions still apply).',
        widget='bb_only', saved_by='update_pro_features', notes='works without BB_ATTACKS_ENABLED'),
+    _s('BB_QUICK_SURRENDER', 'Quick battles: drop one troop, then surrender', 'bool', False, P, 'Pro Features: Builder Base',
+       'Each Builder Base battle drops a single troop and surrenders right away, instead of fighting '
+       'both stages. Much faster, but you lose Builder Base trophies and get little loot from the base.',
+       depends_on=BB_VISITS),
     _s('RANKED_AUTO_SIGNUP', 'Sign up for Ranked Battle tournaments automatically', 'bool', False, P, 'Pro Features: Ranked Battles',
        'When the Battle menu shows "Sign Up!/Join Tournament" on the Ranked card, signs up (once per session).',
        widget='ranked_signup', saved_by='update_pro_features'),

@@ -54,6 +54,7 @@ TITLES = {
     'BB_ATTACKS_PER_VISIT': 'Battles per visit',
     'BB_INTERVAL_MINUTES': 'Visit every (minutes)',
     'BB_ONLY': 'Builder Base ONLY mode',
+    'BB_QUICK_SURRENDER': 'Quick battles: one troop, then surrender',
     'BB_AUTO_UPGRADE': 'Upgrade Builder Base buildings',
     'BB_KEEP_BUILDERS': 'Keep Builder Base builders free',
     'BB_UPGRADE_WALLS': 'Upgrade Builder Base walls',
@@ -123,7 +124,7 @@ PAGES = [
         ('Super Troops', '', 'star', ['SUPER_TROOP_ENABLED', 'SUPER_TROOPS', 'SUPER_TROOP_USE_POTION']),
     ]),
     ('builder', 'Builder Base', 'Builder Base battles and upgrades.', [
-        ('Battles', '', 'attack', ['BB_ATTACKS_ENABLED', 'BB_ATTACKS_PER_VISIT', 'BB_INTERVAL_MINUTES', 'BB_ONLY']),
+        ('Battles', '', 'attack', ['BB_ATTACKS_ENABLED', 'BB_ATTACKS_PER_VISIT', 'BB_INTERVAL_MINUTES', 'BB_ONLY', 'BB_QUICK_SURRENDER']),
         ('Upgrades', 'Spend Builder Base resources on visits.', 'builder', ['BB_AUTO_UPGRADE', 'BB_KEEP_BUILDERS', 'BB_UPGRADE_WALLS', 'BB_WALL_MIN_LOOT', 'BB_AUTO_LAB']),
     ]),
     ('clan', 'Clan & Events', 'Donations, Clan Games and the Clan Capital.', [

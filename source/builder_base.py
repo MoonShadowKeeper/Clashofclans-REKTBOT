@@ -309,8 +309,58 @@ class _FreezeCheck:
         return time.time() - self.since >= FROZEN_SECONDS
 
 
-def attack_once(vision, pause_if_needed=None):
-    """One Builder Base battle (both stages). Returns True when it reached the end screen."""
+SURRENDER_REGION = (0, 520, 620, 800)       # Surrender / End Battle, bottom left of the battle
+OKAY_REGION = (450, 450, 1150, 800)         # the confirm window's Okay button
+
+
+def _quick_surrender(vision):
+    """GitHub issue 4 request (15 Dec): drop one troop, surrender at once, take the end screen.
+    True when the end screen was reached; None when the Surrender button never showed (the caller
+    then plays the battle normally)."""
+    points = _line_points(_battle['line'], 1)
+    tap(CARD_XS[0], CARD_Y)
+    time.sleep(0.3)
+    tap(*points[0])
+    _log('Quick battle: one troop dropped, surrendering')
+    button = None
+    for _ in range(10):
+        time.sleep(0.5)
+        screen = vision.grab()
+        button = (vision.match_template(screen, 'bb_surrender_btn', 0.8, region=SURRENDER_REGION)
+                  or vision.match_template(screen, 'bb_end_battle_btn', 0.8, region=SURRENDER_REGION))
+        if button:
+            break
+    if not button:
+        _log('Surrender button not found, playing the battle instead')
+        return None
+    tap(*button)
+    for _ in range(10):
+        time.sleep(0.5)
+        screen = vision.grab()
+        okay = (vision.match_template(screen, 'okay_button', 0.8, region=OKAY_REGION)
+                or vision.match_template(screen, 'bb_okay', 0.8, region=OKAY_REGION))
+        if okay:
+            tap(*okay)
+            break
+    end_btn = None
+    for _ in range(30):
+        time.sleep(1.0)
+        end_btn = vision.match_template(vision.grab(), 'bb_return_home', 0.8, region=BB_END_REGION)
+        if end_btn:
+            break
+    if not end_btn:
+        _log('End screen not found after surrendering')
+        return False
+    _log('Battle surrendered')
+    tap(*end_btn)
+    time.sleep(4)
+    _dismiss_bonus(vision)
+    return True
+
+
+def attack_once(vision, pause_if_needed=None, quick=False):
+    """One Builder Base battle (both stages). Returns True when it reached the end screen.
+    quick=True (BB_QUICK_SURRENDER): one troop, then surrender."""
     tap(*BB_BATTLE_BUTTON)
     find_now = None
     for _ in range(10):
@@ -326,6 +376,11 @@ def attack_once(vision, pause_if_needed=None):
         _log('Battle did not load within 60 s')
         return False
     time.sleep(1.0)
+    if quick:
+        _battle['line'] = STAGE_LINES[1]
+        done = _quick_surrender(vision)
+        if done is not None:
+            return done
     _deploy_stage(1)
     stage = 1
     seen_live_after_stage1 = False
@@ -415,7 +470,7 @@ def run_only(adb, vision, cfg, stats=None, pause_if_needed=None):
     attacks = int(cfg.get('BB_ATTACKS_PER_VISIT', 3) or 3)
     for i in range(attacks):
         _log(f'Builder Base only: battle {i + 1}/{attacks}')
-        if not attack_once(vision, pause_if_needed):
+        if not attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False))):
             return 'RECOVERY'
         _notify_battle(cfg, i + 1, attacks)
         if stats is not None:
@@ -448,7 +503,7 @@ def run(adb, vision, cfg, pause_if_needed=None):
     attacks = int(cfg.get('BB_ATTACKS_PER_VISIT', 3) or 3)
     for i in range(attacks):
         _log(f'Builder Base battle {i + 1}/{attacks}')
-        if not attack_once(vision, pause_if_needed):
+        if not attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False))):
             return 'RECOVERY'
         _notify_battle(cfg, i + 1, attacks)
         if not _wait(lambda: _back_on_bb(vision), 20):

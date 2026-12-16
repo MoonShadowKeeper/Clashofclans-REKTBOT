@@ -39,9 +39,24 @@ def run_attack(adb, vision, active_config=None):
         from attack import dragon
         dragon.run_attack(adb, vision, active_config)
         return 'dragon'           # strategy actually used (farming logs it)
+    # FIX (16 Dec, seen in every battle of a 14 Dec run): with no Electro Dragon card the attack had no
+    # main line at all ("EDRAGON OCR failed, using fallback: 9"); the army's big card (x8 of a troop the
+    # bot has no picture for) only went in at the very end, after the heroes and spells. The biggest
+    # such card now goes in as the main line.
+    unknown_main = None
+    if 'troop_edragon' not in tabs:
+        try:
+            from attack.lootmax import find_unknown_cards
+            cards = [c for c in find_unknown_cards(v, tabs, v.grab()) if c[3] == 'troop' and c[2] >= 3]
+            if cards:
+                unknown_main = max(cards, key=lambda c: c[2])
+                print(f'[EDRAGON] No Electro Dragons in the army: the {unknown_main[2]}x card without a '
+                      f'picture (x={unknown_main[0]}) goes in as the main line')
+        except Exception as e:
+            print(f'[EDRAGON] Unknown-card check failed: {e.__class__.__name__}: {e}')
     main_heroes, duke_heroes = _build_dynamic_hero_lists(tabs)
     snapshot = read_battle_snapshot(v, tabs, log_prefix='EDRAGON')
-    main_count = snapshot.get('troop_edragon', 0)
+    main_count = snapshot.get('troop_edragon', 0) or (unknown_main[2] if unknown_main else 0)
     balloon_count = snapshot.get('troop_balloon', 0)
     th_pos = v.get_townhall_pos()
     width = get_troop_drop_width(AIR_TROOP_WIDTH)
@@ -68,6 +83,8 @@ def run_attack(adb, vision, active_config=None):
     if 'troop_edragon' in tabs:
         deploy_troop(tabs['troop_edragon'], main_line_points)
         snapshot['troop_edragon'] = max(0, int(snapshot.get('troop_edragon', 0)) - int(main_count))
+    elif unknown_main:
+        deploy_troop((unknown_main[0], unknown_main[1]), main_line_points)
     wait(0.6)
 
     # 1b) FIX: Dragon Riders ride with the main line. They used to wait for the final dump, i.e. after

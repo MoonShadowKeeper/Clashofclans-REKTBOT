@@ -123,9 +123,32 @@ BB_CART_HUD = ((0, 0, 400, 320), (1230, 0, 1600, 330), (0, 380, 160, 660), (0, 6
                (340, 780, 820, 900), (1270, 380, 1600, 900))
 
 
+BB_CART_ART_REGION = (250, 560, 640, 880)    # the cart picture at the bottom left of the window
+BB_CART_WAIT = 5.0                           # s: a slow emulator draws the window after its zoom-in
+
+
 def _cart_window_open(vision, screen=None):
+    """FIX (15 Dec, GitHub issue 4: "opens the Elixir Cart but closes it almost immediately"): only the
+    "Elixir Cart" title was checked, which is text (another game language, or a window still zooming
+    in, fails it), and the bot then closed the window. The cart picture in the window has no text: it
+    scores 1.0 / 0.996 on a full and an empty cart and at most 0.47 on 1028 other screens."""
     screen = vision.grab() if screen is None else screen
-    return bool(vision.match_template(screen, 'bb_cart_title', 0.8, region=BB_CART_TITLE_REGION))
+    if vision.match_template(screen, 'bb_cart_title', 0.8, region=BB_CART_TITLE_REGION):
+        return True
+    return bool(vision.match_template(screen, 'bb_cart_art', 0.75, region=BB_CART_ART_REGION))
+
+
+def _wait_cart_window(vision, seconds=BB_CART_WAIT):
+    """The screen once the cart window is open, or None after `seconds`."""
+    end = time.time() + seconds
+    while True:
+        screen = vision.grab()
+        if _cart_window_open(vision, screen):
+            time.sleep(0.4)                  # let the window finish drawing before reading Collect
+            return vision.grab()
+        if time.time() >= end:
+            return None
+        time.sleep(0.5)
 
 
 def _cart_collect_green(screen):
@@ -168,10 +191,12 @@ def collect_bb_cart(vision):
         screen = vision.grab()
         spot = _find_bb_cart(vision, screen) or BB_CART_POINT
         tap(*spot)
-        time.sleep(1.5)
-        window = vision.grab()
-        if _cart_window_open(vision, window):
+        time.sleep(1.0)
+        opened = _wait_cart_window(vision)
+        if opened is not None:
+            window = opened
             break
+        window = vision.grab()
         _deselect(vision)
         time.sleep(0.5)
     else:
