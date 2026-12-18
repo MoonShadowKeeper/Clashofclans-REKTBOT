@@ -710,8 +710,15 @@ def sweep_unknown_cards(vision, tabs, th_pos):
 # cards (usually spells: a Revive in the army where this was seen) sit beyond the right edge behind a
 # small arrow, are never detected and so were never played.
 BAR_FULL_X = 1400                    # a card centred right of this: the bar is filled up to the edge
-BAR_SCROLL_LEFT = (1300, 812, 300, 812, 500)
-BAR_SCROLL_BACK = (300, 812, 1300, 812, 500)
+# FIX (18 Dec): the scroll only happened when a recognised card sat at the right end. At the end of an
+# attack the heroes there are grey (deployed) and match no picture, so the bar was never scrolled and
+# every spell (11 in the army) plus the 5th hero, half cut at the edge, stayed unused. The bar is now
+# swiped page by page and whether it really moved is measured (phase correlation of the bar strip:
+# exact up to ~700 px, 0.0 on unscrolled frames), so the swipes are kept at 600 px.
+BAR_SCROLL_LEFT = (1200, 812, 600, 812, 600)
+BAR_SCROLL_BACK = (400, 812, 1300, 812, 600)
+BAR_STRIP = (0, 740, 1600, 890)
+BAR_MAX_PAGES = 4
 HIDDEN_SPELL_MAX_TAPS = 11
 HIDDEN_TROOP_MAX_TAPS = 12
 
@@ -724,16 +731,60 @@ def bar_is_full(vision, tabs):
     return bool(xs) and max(xs) >= BAR_FULL_X
 
 
-def deploy_hidden_cards(vision, tabs, th_pos, point_for=None, log_prefix='ATTACK', troop_point=None):
+def _bar_strip(vision):
+    import numpy as np
+    x1, y1, x2, y2 = BAR_STRIP
+    return cv2.cvtColor(vision.grab()[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+
+def bar_shift(before, after):
+    """Pixels the battle bar moved between two strips (negative: to the left), 0 when it did not."""
+    import numpy as np
+    window = cv2.createHanningWindow((before.shape[1], before.shape[0]), cv2.CV_32F)
+    (dx, _dy), response = cv2.phaseCorrelate(before, after, window)
+    if abs(dx) >= 40 and response >= 0.2:
+        return int(round(dx))
+    # a big jump confuses the correlation; the strip then differs everywhere
+    if float(np.abs(before - after).mean()) > 25:
+        return -9999
+    return 0
+
+
+def scroll_bar(vision, back=False):
+    """One swipe of the battle bar; returns how far it moved (0 = it was already at that end)."""
+    from adb import swipe
+    before = _bar_strip(vision)
+    swipe(*(BAR_SCROLL_BACK if back else BAR_SCROLL_LEFT))
+    time.sleep(0.9)
+    return bar_shift(before, _bar_strip(vision))
+
+
+def _reward_window_open(vision):
+    """The in-battle "Pick a Reward!" window covers the map; taps then go nowhere."""
+    try:
+        import fixed_points as fp
+        screen = vision.grab()
+        return bool(vision.match_template(screen, 'pick_battle_reward', fp.PICK_BATTLE_REWARD_THRESHOLD,
+                                          region=fp.PICK_BATTLE_REWARD_REGION)
+                    or vision.match_template(screen, 'pick_end_battle_reward', fp.PICK_BATTLE_REWARD_THRESHOLD,
+                                             region=fp.PICK_BATTLE_REWARD_REGION))
+    except Exception:
+        return False
+
+
+def deploy_hidden_cards(vision, tabs, th_pos, point_for=None, log_prefix='ATTACK', troop_point=None,
+                        only_counted=False):
     """Scroll the battle bar to its end and play what was beyond the right edge.
 
     `tabs` is what was detected before scrolling. Spells are cast on `point_for(name)` (default: the
     Town Hall, or the middle of the map). Troop, event and hero cards, and cards without a picture that
     still show a count (seen 21 Nov: the Clan Castle troops), are dropped on `troop_point` (default: the
-    side nearest the Town Hall). Returns the number of taps that played something."""
-    from adb import swipe
-    if not bar_is_full(vision, tabs):
-        return 0
+    side nearest the Town Hall). Returns the number of taps that played something.
+
+    FIX (18 Dec, seen live): a "Pick a Reward!" window opened in the middle of the casts and the rest
+    of the taps went nowhere (Ice Block 4 -> 3, Rage left at 1). The pass stops when that window is up
+    and sets vision.hidden_cards_left; the battle loop runs it again (only_counted=True: only cards that
+    still show a count) once the reward is picked."""
     target = th_pos or BASE_CENTRE
     if troop_point is None:
         side = THREE_SIDES[closest_side_index(target, THREE_SIDES)]
@@ -744,11 +795,19 @@ def deploy_hidden_cards(vision, tabs, th_pos, point_for=None, log_prefix='ATTACK
     second_spot = closest_point_on_line_with_margin(target, others[0], 160) if others else troop_point
     second_spot = (int(second_spot[0]), int(second_spot[1]))
 
+    vision.hidden_cards_left = False
+
+    class _Covered(Exception):
+        pass
+
     def play(pos, n, cap, spots):
         """Tap the card and its spot n times; when the card still shows a count afterwards (the spot
         was refused, or the card is not what its picture said), try the next spot."""
         done = 0
         for spot in spots:
+            if _reward_window_open(vision):
+                vision.hidden_cards_left = True
+                raise _Covered()
             tap(int(pos[0]), int(pos[1]))
             time.sleep(0.25)
             for _ in range(n):
@@ -760,18 +819,33 @@ def deploy_hidden_cards(vision, tabs, th_pos, point_for=None, log_prefix='ATTACK
             if not left or left <= 0:
                 break
             n = min(int(left), cap)
+        else:
+            if vision.read_troop_count(pos):
+                vision.hidden_cards_left = True
         return done
 
-    swipe(*BAR_SCROLL_LEFT)
-    time.sleep(1.0)
     played = 0
-    try:
-        now = vision.detect_tabs() or {}
+    pages = 0
+
+    def process(now):
+        nonlocal played, known
         fresh = {k: p for k, p in now.items() if k not in known}
+        known |= set(now)
         counts = read_battle_snapshot(vision, fresh, prefixes=('spell_', 'troop_', 'event_'), log_prefix=None)
         for name, pos in fresh.items():
             if name.startswith('siege_'):
-                continue                         # the one siege card was already handled before the scroll
+                # the one siege card was handled before the scroll; but a pale card (a reward troop seen
+                # 18 Dec) also matches the empty-siege picture: one that still shows a count is played
+                card = (int(pos[0]), 811)        # siege pictures sit higher than the count's card row
+                left = vision.read_troop_count(card)
+                if not left or left <= 0:
+                    continue
+                n = min(int(left), HIDDEN_TROOP_MAX_TAPS)
+                print(f'[{log_prefix}] {n}x card (x={card[0]}) from beyond the end of the bar')
+                played += play(card, n, HIDDEN_TROOP_MAX_TAPS, (troop_point, target))
+                continue
+            if only_counted and not int(counts.get(name, 0) or 0):
+                continue                     # used up already (or a hero: the first pass did those)
             if name.startswith('spell_'):
                 n = min(int(counts.get(name, 0) or 0) or 1, HIDDEN_SPELL_MAX_TAPS)
                 point = (point_for(name) if point_for else None) or target
@@ -788,15 +862,36 @@ def deploy_hidden_cards(vision, tabs, th_pos, point_for=None, log_prefix='ATTACK
         except Exception as e:
             unknown = []
             print(f'[{log_prefix}] unknown cards beyond the bar were not checked: {e.__class__.__name__}: {e}')
-        for x, y, n, _kind in unknown:
-            n = min(int(n), HIDDEN_TROOP_MAX_TAPS)
-            print(f'[{log_prefix}] {n}x card without a picture (x={x}) from beyond the end of the bar')
-            played += play((x, y), n, HIDDEN_TROOP_MAX_TAPS, (troop_point, second_spot))
+        for x, y, n, kind in unknown:
+            n = min(int(n), HIDDEN_SPELL_MAX_TAPS if kind == 'spell' else HIDDEN_TROOP_MAX_TAPS)
+            print(f'[{log_prefix}] {n}x {kind} card without a picture (x={x}) from beyond the end of the bar')
+            spots = (target, troop_point) if kind == 'spell' else (troop_point, second_spot)
+            played += play((x, y), n, HIDDEN_TROOP_MAX_TAPS, spots)
+
+    try:
+        # FIX (18 Dec, seen live): a reward window can leave the bar scrolled; a later pass then saw no
+        # movement to the right and played nothing. Every pass starts from the left end.
+        for _ in range(BAR_MAX_PAGES):
+            if not scroll_bar(vision, back=True):
+                break
+        if only_counted:
+            process(vision.detect_tabs() or {})      # what is left on the first page too
+        while pages < BAR_MAX_PAGES:
+            if not scroll_bar(vision):
+                break                            # nothing more to the right
+            pages += 1
+            process(vision.detect_tabs() or {})
+        if pages:
+            print(f'[{log_prefix}] Battle bar scrolled {pages} page(s) to its end')
+    except _Covered:
+        print(f'[{log_prefix}] A reward window covered the battle: the rest is played after it')
     finally:
-        swipe(*BAR_SCROLL_BACK)
-        time.sleep(0.8)
-        try:
-            vision.detect_tabs()                 # card positions as the caller knows them
-        except Exception:
-            pass
+        for _ in range(pages + 1 if pages else 0):
+            if not scroll_bar(vision, back=True):
+                break
+        if pages:
+            try:
+                vision.detect_tabs()             # card positions as the caller knows them
+            except Exception:
+                pass
     return played

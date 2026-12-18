@@ -46,7 +46,8 @@ STAGE_LINES_ZOOMED_OUT = {
     1: ((386, 327), (556, 216)),
     2: ((1238, 523), (1397, 395)),
 }
-ABILITY_TAP_SECONDS = 5
+ABILITY_TAP_SECONDS = 12        # FIX (18 Dec, issue 4): every 5 s gave "You need to wait before using the
+                                # hero ability again!" in most battles
 BATTLE_TIMEOUT_SECONDS = 420     # two 3-minute stages plus loading
 
 STATE_FILE = os.path.join('logs', 'bb_state.json')   # keeps the visit interval across bot restarts
@@ -142,7 +143,9 @@ def unplayed_cards(screen):
     hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
     dx1, dx2, y1, y2 = UNPLAYED_BADGE
     out = []
-    for x in CARD_XS:
+    # FIX (18 Dec, issue 4 video: hero never placed in stage 2): the hero card carries the same badge
+    # while it waits in the bar, but only the troop slots were checked.
+    for x in (MACHINE_CARD[0],) + tuple(CARD_XS):
         b = hsv[y1:y2, x + dx1:x + dx2]
         share = ((b[..., 0] >= 35) & (b[..., 0] <= 85) & (b[..., 1] > 120) & (b[..., 2] > 150)).mean()
         if share >= UNPLAYED_SHARE:
@@ -311,6 +314,42 @@ class _FreezeCheck:
 
 SURRENDER_REGION = (0, 520, 620, 800)       # Surrender / End Battle, bottom left of the battle
 OKAY_REGION = (450, 450, 1150, 800)         # the confirm window's Okay button
+# FIX (18 Dec, GitHub issue 4 video): when every troop was dead but the game still counted a unit as
+# available, the battle waited for its timer (177 s, ended at 156 %). The "Overall Damage" box then
+# stays still (measured < 2 of 255 a frame; an update jumps far past 5), so after STUCK_SECONDS without
+# a change the hero is dropped once more, and if nothing changes after that the battle is ended.
+DAMAGE_BOX = (1320, 600, 1590, 700)
+STUCK_SECONDS = 45
+STUCK_AFTER_HERO_SECONDS = 20
+
+
+def _surrender(vision):
+    """Tap Surrender / End Battle and confirm. True when the button was there."""
+    button = None
+    for _ in range(10):
+        screen = vision.grab()
+        button = (vision.match_template(screen, 'bb_surrender_btn', 0.8, region=SURRENDER_REGION)
+                  or vision.match_template(screen, 'bb_end_battle_btn', 0.8, region=SURRENDER_REGION))
+        if button:
+            break
+        time.sleep(0.5)
+    if not button:
+        return False
+    tap(*button)
+    for _ in range(10):
+        time.sleep(0.5)
+        screen = vision.grab()
+        okay = (vision.match_template(screen, 'okay_button', 0.8, region=OKAY_REGION)
+                or vision.match_template(screen, 'bb_okay', 0.8, region=OKAY_REGION))
+        if okay:
+            tap(*okay)
+            break
+    return True
+
+
+def _damage_box(screen):
+    x1, y1, x2, y2 = DAMAGE_BOX
+    return cv2.cvtColor(screen[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
 
 
 def _quick_surrender(vision):
@@ -322,26 +361,10 @@ def _quick_surrender(vision):
     time.sleep(0.3)
     tap(*points[0])
     _log('Quick battle: one troop dropped, surrendering')
-    button = None
-    for _ in range(10):
-        time.sleep(0.5)
-        screen = vision.grab()
-        button = (vision.match_template(screen, 'bb_surrender_btn', 0.8, region=SURRENDER_REGION)
-                  or vision.match_template(screen, 'bb_end_battle_btn', 0.8, region=SURRENDER_REGION))
-        if button:
-            break
-    if not button:
+    time.sleep(0.5)
+    if not _surrender(vision):
         _log('Surrender button not found, playing the battle instead')
         return None
-    tap(*button)
-    for _ in range(10):
-        time.sleep(0.5)
-        screen = vision.grab()
-        okay = (vision.match_template(screen, 'okay_button', 0.8, region=OKAY_REGION)
-                or vision.match_template(screen, 'bb_okay', 0.8, region=OKAY_REGION))
-        if okay:
-            tap(*okay)
-            break
     end_btn = None
     for _ in range(30):
         time.sleep(1.0)
@@ -389,10 +412,15 @@ def attack_once(vision, pause_if_needed=None, quick=False):
     next_leftover = time.time() + LEFTOVER_CHECK_SECONDS
     leftover_rounds = 0
     frozen = _FreezeCheck()
+    damage_prev, damage_at, hero_retry_at, ended = None, time.time(), 0.0, False
     while time.time() - start < BATTLE_TIMEOUT_SECONDS:
         if callable(pause_if_needed):
             pause_if_needed()
         screen = vision.grab()
+        box = _damage_box(screen)
+        if damage_prev is None or float(cv2.absdiff(box, damage_prev).mean()) > 5:
+            damage_at = time.time()
+        damage_prev = box
         if frozen.update(screen):
             _log(f'Game frozen for {FROZEN_SECONDS} s (no screen change), restarting it')
             return False
@@ -406,6 +434,22 @@ def attack_once(vision, pause_if_needed=None, quick=False):
         countdown = vision.match_template(screen, 'bb_battle_starts_label', 0.75, region=BB_TIMER_REGION)
         if stage == 1 and not countdown:
             seen_live_after_stage1 = True
+        if countdown:
+            damage_at, hero_retry_at = time.time(), 0.0
+        elif not ended and not unplayed_cards(screen):
+            still = time.time() - damage_at
+            if not hero_retry_at and still >= STUCK_SECONDS:
+                _log(f'Nothing has changed for {int(still)} s: dropping the hero again')
+                tap(*MACHINE_CARD)
+                time.sleep(0.3)
+                tap(*_line_points(_battle['line'], 1)[0])
+                hero_retry_at = damage_at = time.time()
+            elif hero_retry_at and still >= STUCK_AFTER_HERO_SECONDS:
+                _log('Still nothing changing: ending the battle instead of waiting for the timer')
+                ended = _surrender(vision)
+                if not ended:
+                    hero_retry_at = 0.0
+                damage_at = time.time()
         if stage == 1 and countdown and seen_live_after_stage1:
             time.sleep(1.0)
             stage = 2

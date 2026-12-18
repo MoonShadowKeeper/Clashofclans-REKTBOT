@@ -236,9 +236,14 @@ def find_unknown_cards(vision, tabs, frame):
             if kind == 'troop' and heroes and x > min(heroes) - 40:
                 continue                         # a hero card: tapping it would fire its ability
         elif heroes:
-            if x > min(heroes) - 40:
+            if x > max(heroes) + 40:
+                # FIX (18 Dec, seen live): right of the last hero the cards are spells (or a reward card
+                # put there); with every spell used up (grey, no picture) this was skipped as a hero.
+                kind = 'spell'
+            elif x > min(heroes) - 40:
                 continue                         # hero card, or a spell the bot cannot tell from one
-            kind = 'troop'
+            else:
+                kind = 'troop'
         elif sieges and x > max(sieges):
             continue                             # heroes not recognised: right of the siege may be a hero
         else:                                    # card, and tapping it would fire its ability

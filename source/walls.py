@@ -1,5 +1,6 @@
 # walls.py -- reconstructed from statically-decrypted Pyarmor bytecode (ACBot Basic v1.6.7)
 # Python 3.10. Pyarmor enter/exit wrappers stripped; local names re-chosen from usage.
+import os
 import time
 import random
 import numpy as np
@@ -140,8 +141,65 @@ def should_scroll_wall_list(vision):
     return True
 
 
-def find_wall_entry(adb, vision, pause_if_needed=None, open_menu=None, new_ui=True):
-    """open_menu: opens the Build menu on the right tab (default: home village Buildings tab)."""
+def _wall_rows(vision, screen):
+    """Centres of every "Wall x N" row on the Build menu page (top to bottom)."""
+    tpl = vision.templates.get('wall_upgrade')
+    if not tpl:
+        return []
+    x1, y1, x2, y2 = fp.UPGRADE_LIST_REGION
+    gray = cv2.cvtColor(screen[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    res = cv2.matchTemplate(gray, tpl['img'], cv2.TM_CCOEFF_NORMED)
+    rows = []
+    for _ in range(8):
+        _mn, score, _ml, loc = cv2.minMaxLoc(res)
+        if score < 0.9:
+            break
+        rows.append((x1 + loc[0] + tpl['w'] // 2, y1 + loc[1] + tpl['h'] // 2))
+        res[max(0, loc[1] - 30):loc[1] + 30, :] = -1
+    return sorted(rows, key=lambda r: r[1])
+
+
+def _row_resource(screen, row):
+    """'gold' / 'elixir' from the icon after the row's cost in the Build menu list (walls are never
+    paid in dark elixir, and the dark background must not outvote a small purple icon)."""
+    y = int(row[1])
+    roi = screen[max(0, y + 2):y + 45, 1530:1598].astype(int)
+    if roi.size == 0:
+        return None
+    b, g, r = roi[..., 0], roi[..., 1], roi[..., 2]
+    gold = int(((r > 180) & (g > 150) & (b < 100)).sum())
+    elixir = int(((r > 130) & (b > 150) & (g < 120)).sum())
+    if max(gold, elixir) < 15:
+        return None
+    return 'gold' if gold >= elixir else 'elixir'
+
+
+def _select_row_for(dev, vision, want):
+    """FIX (18 Dec, GitHub issue 4: Builder Base elixir walls "never get upgraded"): the Build menu
+    lists one "Wall x N" row per wall level and only some levels take elixir, but the lowest row on
+    the page was always taken, so the elixir pass ended with "No elixir upgrade button" every time.
+    Every wall row on the page is tried now, rows whose listed cost is paid in `want` first, until
+    one shows an Upgrade button for `want`. Returns True when such a row is selected."""
+    screen = vision.grab()
+    rows = _wall_rows(vision, screen)
+    rows.sort(key=lambda r: (_row_resource(screen, r) != want, -r[1]))   # matching icon, cheapest first
+    for row in rows[:6]:
+        if select_wall_row_new_ui(dev, vision, row) and want in _ui_upgrade_buttons(vision, vision.grab()):
+            return True
+        print(f'[WALL]The wall row at y={row[1]} has no {want} upgrade, trying the next one')
+    try:
+        os.makedirs('logs', exist_ok=True)
+        path = os.path.join('logs', f"wall_no_{want}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.png")
+        cv2.imwrite(path, vision.grab())
+        print(f'[WALL]No wall row with a {want} upgrade, screen saved to {path}')
+    except Exception:
+        pass
+    return False
+
+
+def find_wall_entry(adb, vision, pause_if_needed=None, open_menu=None, new_ui=True, want=None):
+    """open_menu: opens the Build menu on the right tab (default: home village Buildings tab).
+    want: 'gold' / 'elixir' - pick a wall row that can be paid with it (new interface)."""
     pause = pause_if_needed
     v = vision
     dev = adb
@@ -163,6 +221,9 @@ def find_wall_entry(adb, vision, pause_if_needed=None, open_menu=None, new_ui=Tr
             wall_pos = v.find_wall_upgrade()
             if wall_pos and new_ui:
                 print('[WALL]Found wall upgrade')
+                if want:
+                    _select_row_for(dev, v, want)
+                    return True                # the pass reports when no row takes `want`
                 if select_wall_row_new_ui(dev, v, wall_pos):
                     return True
                 wall_pos = None                # fall back to the old window below
@@ -410,7 +471,8 @@ def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None, villa
     for use_gold, ready in ((True, gold_ready), (False, elixir_ready)):
         if not ready:
             continue
-        if find_wall_entry(dev, v, pause_if_needed=pause, open_menu=open_menu):
+        if find_wall_entry(dev, v, pause_if_needed=pause, open_menu=open_menu,
+                           want='gold' if use_gold else 'elixir'):
             done = perform_wall_upgrade_new_ui(dev, v, st, use_gold=use_gold, use_elixir=not use_gold)
             if done == 'aborted':
                 close_menu()

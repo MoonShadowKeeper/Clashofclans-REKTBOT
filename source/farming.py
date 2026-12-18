@@ -723,6 +723,7 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
         elif state == IN_BATTLE:
             battle_start = time.time()
             next_sweep = time.time() + LEFTOVER_SWEEP_SECONDS
+            hidden_rounds = 0
             battle_end.reset()
             frozen = builder_base._FreezeCheck()   # new: a hung game (dimmed, clock stopped) -> recover now
             while True:
@@ -783,6 +784,15 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                         sweep_leftover_troops(vision)
                     except Exception as e:                # BotStopped is not an Exception: it passes
                         print(f'[DEPLOY] Leftover check failed: {e.__class__.__name__}: {e}')
+                    # FIX (18 Dec): cards beyond the bar's right edge that a reward window interrupted
+                    if getattr(vision, 'hidden_cards_left', False) and hidden_rounds < 3 \
+                            and not vision.is_battle_end():
+                        hidden_rounds += 1
+                        try:
+                            from attack.attacklogic import deploy_hidden_cards
+                            deploy_hidden_cards(vision, {}, getattr(vision, 'last_th_pos', None), only_counted=True)
+                        except Exception as e:
+                            print(f'[ATTACK] Cards beyond the bar were not played: {e.__class__.__name__}: {e}')
                 time.sleep(1.5)
             continue
 

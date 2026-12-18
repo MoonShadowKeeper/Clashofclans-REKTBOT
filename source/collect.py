@@ -207,7 +207,7 @@ def collect_bb_cart(vision):
         # the cart's own bubble (when it is full) is the surest spot: the cart picture differs between
         # sceneries (0.42 on the green one, 16 Dec) and the map does not always end up in one place
         near = [h for h in _find_all(vision, screen, 'collect_bubble_bb_elixir')
-                if abs(h[0] - BB_CART_POINT[0]) < 250 and abs(h[1] - BB_CART_POINT[1]) < 200]
+                if abs(h[0] - BB_CART_POINT[0]) < 350 and abs(h[1] - BB_CART_POINT[1]) < 260]
         spot = (near[0] if near else None) or _find_bb_cart(vision, screen) or BB_CART_POINT
         tap(*spot)
         time.sleep(1.0)
