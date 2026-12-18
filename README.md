@@ -16,6 +16,7 @@
 <p align="center">
   <img src="https://img.shields.io/github/stars/PriyanshuGeTRekT/Clashofclans-REKTBOT?style=for-the-badge&logo=github&color=FFB938" alt="GitHub stars">
   <img src="https://img.shields.io/github/forks/PriyanshuGeTRekT/Clashofclans-REKTBOT?style=for-the-badge&logo=github&color=1B2142" alt="GitHub forks">
+  <a href="https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases"><img src="https://img.shields.io/github/downloads/PriyanshuGeTRekT/Clashofclans-REKTBOT/total?style=for-the-badge&logo=github&label=downloads&color=FF3B5C" alt="total downloads"></a>
   <img src="https://img.shields.io/github/last-commit/PriyanshuGeTRekT/Clashofclans-REKTBOT?style=for-the-badge&color=22D39A" alt="last commit">
   <img src="https://komarev.com/ghpvc/?username=PriyanshuGeTRekT-Clashofclans-REKTBOT&label=views&color=ff3b5c&style=for-the-badge" alt="views">
 </p>
