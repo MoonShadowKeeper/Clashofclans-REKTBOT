@@ -375,9 +375,8 @@ def _quick_surrender(vision):
         if CARD_XS[0] not in unplayed_cards(vision.grab()):
             placed = True
             break
-    if not placed:
-        _log('Quick battle: the troop could not be placed, surrendering anyway')
-    _log('Quick battle: one troop dropped, surrendering')
+    _log('Quick battle: one troop dropped, surrendering' if placed else
+         'Quick battle: the troop could not be placed, surrendering anyway')
     time.sleep(0.5)
     if not _surrender(vision):
         _log('Surrender button not found, playing the battle instead')

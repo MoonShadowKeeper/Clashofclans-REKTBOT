@@ -369,6 +369,7 @@ class ProfileManager:
                 continue
             boxes = sorted(boxes, key=lambda b: b[1])
             new_this_pass = 0
+            dups_this_pass = 0
             for (x, y, w, h) in boxes:
                 if captured >= target:
                     break
@@ -406,6 +407,7 @@ class ProfileManager:
                 dup_name, _dup_score = self._find_duplicate_profile_by_image(crop, known_images)
                 if dup_name:
                     print(f'[PROFILES] Card at y={y} skipped: same picture as {dup_name} ({_dup_score:.2f})')
+                    dups_this_pass += 1
                     continue
                 if not is_unknown:
                     name = self._make_unique_profile_name(name, seen_names)
@@ -424,7 +426,8 @@ class ProfileManager:
                 ordered.append(name)
                 print(f'[PROFILE] Saved {name}')
                 captured += 1
-            if not new_this_pass and not getattr(self, '_calib_saved', False):
+            # only when cards were rejected, not when they were all accounts already saved
+            if not new_this_pass and dups_this_pass < len(boxes) and not getattr(self, '_calib_saved', False):
                 self._calib_saved = True
                 try:
                     os.makedirs('logs', exist_ok=True)
