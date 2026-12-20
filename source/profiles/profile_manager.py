@@ -377,15 +377,20 @@ class ProfileManager:
                 x2 = x + w + PROFILE_EXPAND_RIGHT
                 y2 = y + h + Y_OFFSET
                 card = frame[y1:y2, x1:x2]
+                # FIX (19 Dec, GitHub issue 9: "Captured 0/3" on BlueStacks Air / macOS): every card was
+                # skipped without a word. Each skip now says why, and the screen is saved once.
                 if not self.is_valid_profile_card(card):
+                    print(f'[PROFILES] Card at y={y} skipped: empty crop')
                     continue
                 if self._is_login_card(card, frame, (x, y, w, h)):
+                    print(f'[PROFILES] Card at y={y} skipped: looks like the "Log in to Supercell ID" card')
                     continue
                 name_region = self.extract_profile_name_region(card)
                 is_unknown = False
                 if name_region is None:
                     crop = self._fallback_profile_name_region(card)
                     if crop is None or getattr(crop, 'size', 0) == 0:
+                        print(f'[PROFILES] Card at y={y} skipped: no name found on it')
                         continue
                     name = self._make_unknown_profile_name(seen_names)
                     is_unknown = True
@@ -400,6 +405,7 @@ class ProfileManager:
                         is_unknown = True
                 dup_name, _dup_score = self._find_duplicate_profile_by_image(crop, known_images)
                 if dup_name:
+                    print(f'[PROFILES] Card at y={y} skipped: same picture as {dup_name} ({_dup_score:.2f})')
                     continue
                 if not is_unknown:
                     name = self._make_unique_profile_name(name, seen_names)
@@ -418,6 +424,17 @@ class ProfileManager:
                 ordered.append(name)
                 print(f'[PROFILE] Saved {name}')
                 captured += 1
+            if not new_this_pass and not getattr(self, '_calib_saved', False):
+                self._calib_saved = True
+                try:
+                    os.makedirs('logs', exist_ok=True)
+                    path = os.path.join('logs', f"profile_calibration_{time.strftime('%Y-%m-%d_%H-%M-%S')}.png")
+                    cv2.imwrite(path, frame)
+                    print(f'[PROFILES] Screen saved to {path}')
+                except Exception:
+                    pass
+                print(f'[PROFILES] {len(boxes)} card(s) found, none captured. Please attach the saved picture '
+                      'when reporting this.')
             if captured < target and (new_this_pass > 0 or empty_scrolls < 2):
                 empty_scrolls = 0 if new_this_pass else empty_scrolls + 1
                 adb.swipe(*SCROLL_DOWN, 600)       # next page of accounts

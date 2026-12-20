@@ -449,8 +449,8 @@ def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None, villa
         need = int((cfg or {}).get('BB_WALL_MIN_LOOT', 1_000_000) or 0)
         gold, elixir = v.read_loot()
         gold_ready, elixir_ready = gold >= need, elixir >= need
+        print(f'[WALL]Builder Base: {gold:,} gold / {elixir:,} elixir, walls start at {need:,}')
         if not gold_ready and not elixir_ready:
-            print(f'[WALL]Builder Base: {gold:,} gold / {elixir:,} elixir, walls start at {need:,}')
             return None
     else:
         ratios = _get_storage_fill_ratios(v)

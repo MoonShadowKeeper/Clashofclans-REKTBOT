@@ -361,7 +361,10 @@ def run_bb(vision, cfg, dry_run=False):
         # NEW (GitHub issue 4): Builder Base walls, like the home village ones: when the gold or
         # elixir storage is 90 % full and a builder is free (the builders kept free count: they are
         # kept "e.g. for walls"). Tested live 12 Dec: 1 wall, 192,000 Builder Gold.
-        _state['next_run']['bb_walls'] = time.time() + planner.interval(cfg, INTERVAL_SECONDS)
+        # FIX (19 Dec, GitHub issue 4: "doesn't check my Elixir and Gold after every loop"): this waited
+        # the 30-minute upgrade interval, so in Builder Base only mode 6 of 8 loops never looked. The
+        # check is only two numbers (the Build menu opens once one of them is enough): every visit.
+        _state['next_run']['bb_walls'] = time.time() + 60
         if (vision.read_builders_free() or 0) > 0:
             import adb as adb_module
             import walls

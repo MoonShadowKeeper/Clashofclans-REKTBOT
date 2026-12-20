@@ -356,10 +356,27 @@ def _quick_surrender(vision):
     """GitHub issue 4 request (15 Dec): drop one troop, surrender at once, take the end screen.
     True when the end screen was reached; None when the Surrender button never showed (the caller
     then plays the battle normally)."""
-    points = _line_points(_battle['line'], 1)
-    tap(CARD_XS[0], CARD_Y)
-    time.sleep(0.3)
-    tap(*points[0])
+    # FIX (19 Dec, GitHub issue 4: "doesn't zoom out before it places the troop ... taps on a building"):
+    # zoom out like a normal stage and try spots along the deploy line until the card is used.
+    zoomed = False
+    try:
+        zoomed = bool(zoom_out())
+        time.sleep(0.6)
+    except Exception as e:
+        _log(f'zoom out before the quick battle failed: {e.__class__.__name__}: {e}')
+    line = (STAGE_LINES_ZOOMED_OUT if zoomed else STAGE_LINES)[1]
+    _battle['line'] = line
+    placed = False
+    for point in _line_points(line, 5):
+        tap(CARD_XS[0], CARD_Y)
+        time.sleep(0.3)
+        tap(*point)
+        time.sleep(0.8)
+        if CARD_XS[0] not in unplayed_cards(vision.grab()):
+            placed = True
+            break
+    if not placed:
+        _log('Quick battle: the troop could not be placed, surrendering anyway')
     _log('Quick battle: one troop dropped, surrendering')
     time.sleep(0.5)
     if not _surrender(vision):
