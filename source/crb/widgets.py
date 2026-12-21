@@ -350,11 +350,11 @@ class StatTile(QFrame):
         top = QHBoxLayout()
         ic = QLabel()
         ic.setPixmap(icons.pixmap(icon_name, color, 18))
-        top.addWidget(ic)
+        top.addWidget(ic, 0, Qt.AlignTop)
         lab = QLabel(i18n.upper(label))      # upper case here: CSS uppercase gets Turkish i wrong
         lab.setObjectName('StatLabel')
-        top.addWidget(lab)
-        top.addStretch(1)
+        lab.setWordWrap(True)                # long labels (and translations) take a second line
+        top.addWidget(lab, 1)
         lay.addLayout(top)
         self.value = QLabel('—')
         self.value.setObjectName('StatValue')

@@ -323,6 +323,31 @@ STUCK_SECONDS = 45
 STUCK_AFTER_HERO_SECONDS = 20
 
 
+RESTARTED = 'restarted'      # attack_once: the game was restarted under it (the restart already reloaded it)
+
+
+def battle_running(vision):
+    """True while a Builder Base battle is on screen (its Surrender / End Battle button)."""
+    screen = vision.grab()
+    return bool(vision.match_template(screen, 'bb_surrender_btn', 0.8, region=SURRENDER_REGION)
+                or vision.match_template(screen, 'bb_end_battle_btn', 0.8, region=SURRENDER_REGION))
+
+
+def restarted_since(vision, count):
+    """FIX (21 Dec, GitHub issue 4): after a hard popup the game is restarted in the background while a
+    battle loop kept running on whatever screen came up (5.5 minutes, then it dropped 'leftover' cards on
+    the village). True when the game was restarted since `count` was taken; waits for the restart first."""
+    def pending():          # a hard popup was dismissed (restart due in up to 15 s) or the restart runs
+        return (getattr(vision, '_error_popup_restarting', False)
+                or getattr(vision, '_error_popup_action_hard', False))
+    if not pending() and getattr(vision, '_game_restarts', 0) == count:
+        return False
+    deadline = time.time() + 180
+    while pending() and time.time() < deadline:
+        time.sleep(1.0)
+    return getattr(vision, '_game_restarts', 0) != count      # 'recovered by itself': carry on
+
+
 def _surrender(vision):
     """Tap Surrender / End Battle and confirm. True when the button was there."""
     button = None
@@ -399,7 +424,9 @@ def _quick_surrender(vision):
 
 def attack_once(vision, pause_if_needed=None, quick=False):
     """One Builder Base battle (both stages). Returns True when it reached the end screen.
-    quick=True (BB_QUICK_SURRENDER): one troop, then surrender."""
+    quick=True (BB_QUICK_SURRENDER): one troop, then surrender. Returns RESTARTED when the game was
+    restarted under the battle (GitHub issue 4)."""
+    restarts = getattr(vision, '_game_restarts', 0)
     tap(*BB_BATTLE_BUTTON)
     find_now = None
     for _ in range(10):
@@ -420,6 +447,9 @@ def attack_once(vision, pause_if_needed=None, quick=False):
         done = _quick_surrender(vision)
         if done is not None:
             return done
+    if restarted_since(vision, restarts):
+        _log('The game was restarted before the battle started: recovering')
+        return RESTARTED
     _deploy_stage(1)
     stage = 1
     seen_live_after_stage1 = False
@@ -432,6 +462,9 @@ def attack_once(vision, pause_if_needed=None, quick=False):
     while time.time() - start < BATTLE_TIMEOUT_SECONDS:
         if callable(pause_if_needed):
             pause_if_needed()
+        if restarted_since(vision, restarts):
+            _log('The game was restarted during the battle: this battle is over, carrying on from the village')
+            return RESTARTED
         screen = vision.grab()
         box = _damage_box(screen)
         if damage_prev is None or float(cv2.absdiff(box, damage_prev).mean()) > 5:
@@ -530,7 +563,10 @@ def run_only(adb, vision, cfg, stats=None, pause_if_needed=None):
     attacks = int(cfg.get('BB_ATTACKS_PER_VISIT', 3) or 3)
     for i in range(attacks):
         _log(f'Builder Base only: battle {i + 1}/{attacks}')
-        if not attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False))):
+        result = attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False)))
+        if result == RESTARTED:
+            return 'skipped'           # the restart reloaded the game: start over, no second relaunch
+        if not result:
             return 'RECOVERY'
         _notify_battle(cfg, i + 1, attacks)
         if stats is not None:
@@ -563,7 +599,10 @@ def run(adb, vision, cfg, pause_if_needed=None):
     attacks = int(cfg.get('BB_ATTACKS_PER_VISIT', 3) or 3)
     for i in range(attacks):
         _log(f'Builder Base battle {i + 1}/{attacks}')
-        if not attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False))):
+        result = attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False)))
+        if result == RESTARTED:
+            return 'skipped'           # the restart reloaded the game: start over, no second relaunch
+        if not result:
             return 'RECOVERY'
         _notify_battle(cfg, i + 1, attacks)
         if not _wait(lambda: _back_on_bb(vision), 20):

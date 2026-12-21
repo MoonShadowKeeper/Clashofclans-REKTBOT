@@ -232,10 +232,26 @@ def _give_requested(vision, window):
     return given
 
 
+def _count(stats, given, new_request=True):
+    """Dashboard numbers (issue 15): troops and spells given, and requests that got something."""
+    if stats is not None and given:
+        stats.troops_donated = getattr(stats, 'troops_donated', 0) + given
+        if new_request:
+            stats.requests_answered = getattr(stats, 'requests_answered', 0) + 1
+
+
 def _donate_into_window(vision, cfg, button):
     tap(*button)
-    time.sleep(1.2)
-    window = vision.grab()
+    # FIX (21 Dec, issue 15: faster): waited a fixed 1.2 s for the window; now as soon as it is open
+    # (plus a moment for its opening animation), at most 1.6 s as before.
+    window = None
+    for _ in range(8):
+        time.sleep(0.2)
+        window = vision.grab()
+        if donation_window_open(window):
+            time.sleep(0.25)
+            window = vision.grab()
+            break
     if _state['saved_windows'] < 5:
         _state['saved_windows'] += 1
         os.makedirs('logs', exist_ok=True)
@@ -272,18 +288,26 @@ def _donate_into_window(vision, cfg, button):
     return given
 
 
-def run(vision, cfg):
-    _state['next_run'] = time.time() + INTERVAL_SECONDS
+def run(vision, cfg, stats=None):
+    # NEW (21 Dec, GitHub issue 15): how often is a setting now (was always 5 minutes).
+    minutes = max(1, int(cfg.get('DONATE_INTERVAL_MINUTES', INTERVAL_SECONDS // 60) or 1))
+    _state['next_run'] = time.time() + minutes * 60
     tap(*CHAT_BUTTON)
     time.sleep(1.5)
     done = 0
+    counted = set()                 # a request bubble seen again on the next pass counts once
     for _ in range(MAX_PASSES):
         screen = vision.grab()
         buttons = find_donate_buttons(screen)
         if not buttons:
             break
         for button in buttons:
-            done += _donate_into_window(vision, cfg, button)
+            given = _donate_into_window(vision, cfg, button)
+            done += given
+            key = button[1] // 30
+            _count(stats, given, new_request=key not in counted)
+            if given:
+                counted.add(key)
         swipe(*CHAT_SCROLL_DOWN, duration=400)
         time.sleep(0.8)
     if done:
@@ -346,11 +370,11 @@ def run_only(adb, vision, cfg, stats=None, pause_if_needed=None):
         if buttons:
             given = 0
             for button in buttons:
-                given += _donate_into_window(vision, cfg, button)
+                one = _donate_into_window(vision, cfg, button)
+                given += one
+                _count(stats, one)
             if given:
                 total += given
-                if stats is not None:
-                    stats.troops_donated = getattr(stats, 'troops_donated', 0) + given
                 _log(f'Request answered: {given} troop(s) / spell(s) donated')
             else:
                 # nothing of ours fits this request (wrong troops, already full): do not hammer it

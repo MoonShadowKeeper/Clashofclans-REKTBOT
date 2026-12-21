@@ -330,7 +330,7 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
             if rewards.due(cfg):                  # new: claim free event rewards
                 rewards.run(vision, cfg)
             if donate.due(cfg):                   # new: donate to clan requests
-                donate.run(vision, cfg)
+                donate.run(vision, cfg, stats)
             if any(upgrades.due(cfg, k) for k in ('builders', 'lab', 'pets', 'equipment')):
                 upgrades.run(vision, cfg)         # new: builder / lab / pet / equipment upgrades
                 zoom_out()
@@ -694,6 +694,7 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                 strategy = 'edragon'
                 module = ATTACK_STRATEGY_MODULES[strategy]
                 print('[ATTACK] Locked strategy selected in config; using edragon fallback')
+            restarts = getattr(vision, '_game_restarts', 0)   # issue 4: a restart from here on ends the battle
             cards.reset()
             vision.last_th_pos = None            # this base's Town Hall, or the base centre: never the last one
             vision.last_th_name = None
@@ -728,6 +729,11 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
             frozen = builder_base._FreezeCheck()   # new: a hung game (dimmed, clock stopped) -> recover now
             while True:
                 pause_if_needed()
+                if builder_base.restarted_since(vision, restarts):   # FIX (issue 4): the battle is gone
+                    print('[BATTLE] The game was restarted during the battle, going back to the village')
+                    cards.stop()
+                    state = HOME
+                    break
                 if frozen.update(vision.grab()):
                     print(f'[WATCHDOG] Game frozen for {builder_base.FROZEN_SECONDS} s during the battle, recovering')
                     _save_frame(vision, 'battle_frozen')
@@ -736,6 +742,11 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                     time.sleep(1.0)        # new: ended early (stars / damage / no progress)
                 if time.time() - battle_start > 240:
                     popup = R()
+                    if builder_base.restarted_since(vision, restarts):     # R() ran the restart itself
+                        print('[BATTLE] The game was restarted during the battle, going back to the village')
+                        cards.stop()
+                        state = HOME
+                        break
                     if popup:
                         if popup.get('is_hard'):
                             print('[WATCHDOG] Battle timeout: hard error, resetting')

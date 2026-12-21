@@ -19,6 +19,7 @@ class Stats:
         A.walls_upgraded = 0
         A.troops_donated = 0
         A.spells_donated = 0
+        A.requests_answered = 0      # NEW (21 Dec, GitHub issue 15): shown on the dashboard
         A._last_hourly_update = 0
         A._cached_gold_hr = 0
         A._cached_elixir_hr = 0

@@ -308,13 +308,15 @@ class MainWindow(QMainWindow):
         self.tiles = {
             'runtime': StatTile(tr('Runtime'), 'clock', c['info']),
             'attacks': StatTile(tr('Attacks'), 'attack', c['primary']),
+            'donated': StatTile(tr('Donated'), 'clan', c['info']),          # NEW (21 Dec, GitHub issue 15)
+            'requests': StatTile(tr('Requests answered'), 'clan', c['success']),
             'gold': StatTile(tr('Gold'), 'gold', c['gold']),
             'elixir': StatTile(tr('Elixir'), 'elixir', '#D85CFF'),
             'dark': StatTile(tr('Dark elixir'), 'dark', c['muted']),
             'walls': StatTile(tr('Walls upgraded'), 'wall', c['success']),
         }
         for i, t in enumerate(self.tiles.values()):
-            grid.addWidget(t, i // 3, i % 3)
+            grid.addWidget(t, i // 4, i % 4)
         lay.addLayout(grid)
 
         stars = Card(tr('Stars per attack'), tr('How the attacks this session went.'), 'star', self.scheme)
@@ -970,6 +972,8 @@ class MainWindow(QMainWindow):
             t['elixir'].set(f'{stats.elixir_gained:,}', tr('{0:,} / hour').format(getattr(stats, "_cached_elixir_hr", 0)))
             t['dark'].set(f'{stats.dark_gained:,}', tr('{0:,} / hour').format(getattr(stats, "_cached_dark_hr", 0)))
             t['walls'].set(f'{getattr(stats, "walls_upgraded", 0):,}')
+            t['donated'].set(f'{getattr(stats, "troops_donated", 0):,}')
+            t['requests'].set(f'{getattr(stats, "requests_answered", 0):,}')
             for n, tile in enumerate(self.star_tiles):
                 tile.set(str(getattr(stats, f'stars_{n}', 0)))
         except Exception:

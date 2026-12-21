@@ -315,16 +315,22 @@ def main(stats):
                 # FIX: Reload on the popup often brings the game back by itself, and the bot had already
                 # moved on: this restart then killed the game in the middle of the next attack (seen
                 # with error_inactivity: popup dismissed, attack started, game force-stopped at 20%).
+                popup_key = getattr(vision, '_error_popup_last_hard_key', None) or 'unknown popup'
                 try:
-                    if vision.is_in_battle():
-                        print('[ERROR] Hard popup handled, the game recovered by itself (battle running)')
+                    # FIX (21 Dec, GitHub issue 4): a Builder Base battle was not recognised as running
+                    # (its buttons differ), so the game was killed in the middle of it.
+                    import builder_base
+                    if vision.is_in_battle() or builder_base.battle_running(vision):
+                        print(f'[ERROR] Hard popup handled ({popup_key}), the game recovered by itself (battle running)')
                         return
                 except Exception:
                     pass
                 vision._error_popup_restarting = True
+                # Battle loops watch this count: a battle the restart killed is over (issue 4).
+                vision._game_restarts = getattr(vision, '_game_restarts', 0) + 1
                 try:
                     try:
-                        print('[ERROR] Hard popup handled, restarting bot flow')
+                        print(f'[ERROR] Hard popup handled ({popup_key}), restarting bot flow')
                         vision._error_popup_pending = None
                         _set_runtime_recovery_state(mode='hard_popup_recovery')
                         profile = _get_runtime_recovery_profile()
@@ -488,6 +494,7 @@ def main(stats):
                         popup_key = pending.get('popup_key', 'error_popup')
                         print(f'[ERROR] Dismissed popup: {popup_key}')
                         if pending.get('is_hard', False):
+                            vision._error_popup_last_hard_key = popup_key
                             vision._error_popup_action_hard = True
                             vision._error_popup_action_until = now + 15
                         else:
