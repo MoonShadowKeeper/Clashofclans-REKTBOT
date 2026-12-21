@@ -23,9 +23,14 @@ def parse(spec):
     """'a=5565, b=5575' -> [('a', '5565'), ('b', '5575')]. Bad entries are dropped."""
     out = []
     for part in re.split(r'[,\n;]+', spec or ''):
-        m = re.fullmatch(r'\s*([A-Za-z0-9_-]{1,24})\s*=\s*(\d{2,5})\s*', part)
+        # FIX (21 Dec, GitHub issue 10): "Mumu Player 12=16416" was dropped without a word (spaces in
+        # the name). Any name works now; it is turned into a folder name (Mumu_Player_12).
+        m = re.fullmatch(r'\s*([^=]{1,40}?)\s*=\s*(\d{2,5})\s*', part)
         if m:
-            out.append((m.group(1), m.group(2)))
+            name = re.sub(r'[^A-Za-z0-9_-]+', '_', m.group(1).strip()).strip('_')[:24] or f'emulator{len(out) + 2}'
+            out.append((name, m.group(2)))
+        elif part.strip():
+            _log(f'"{part.strip()}" is not name=port, left out')
     return out
 
 
@@ -55,14 +60,17 @@ def prepare(name, port, base_cfg=None):
         cfg = dict(base_cfg or {})
         for secret in ('SMART_TELEGRAM_ENABLED', 'SMART_WEB_ENABLED', 'SMART_FARM_INSTANCES'):
             cfg.pop(secret, None)                        # one remote / one farm list: the main bot's
+        # a new copy starts with one account; its own Accounts page can switch on more later
+        # FIX (21 Dec, GitHub issue 10): this was forced off on every start, so an emulator copy could
+        # never use the accounts logged in on that emulator.
+        cfg['MULTI_VILLAGE_ENABLED'] = False
     # MEmu instance n listens on 21503 + 10 * n: such a copy runs as 'memu', so it starts and
     # restarts its own instance through memuc (startup._memu_instance), not the other ones.
     selection = 'other'
     if str((base_cfg or {}).get('EMULATOR_SELECTION', '')).lower() == 'memu' and int(port) >= 21503 \
             and (int(port) - 21503) % 10 == 0:
         selection = 'memu'
-    cfg.update(EMULATOR_SELECTION=selection, EMULATOR_IP='127.0.0.1', EMULATOR_PORT=str(port),
-               MULTI_VILLAGE_ENABLED=False)
+    cfg.update(EMULATOR_SELECTION=selection, EMULATOR_IP='127.0.0.1', EMULATOR_PORT=str(port))
     cfg_path.write_text(json.dumps(cfg, indent=2), encoding='utf-8')
     return inst
 
