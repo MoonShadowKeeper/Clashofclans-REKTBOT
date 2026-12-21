@@ -279,6 +279,22 @@ def build_dragon_spell_targets(entry, th_pos):
 
 
 def deploy_dragon_spells(tabs, entry_point, th_pos, spell_counts=None):
+    # UPDATE (20 Dec): Rage and Freeze are no longer cast the moment the troops are dropped (the Rage
+    # ran out and the Freeze thawed before a troop got there). They are queued in attack/cards.py and
+    # cast while the battle runs, Rage on the troops, Freeze on the defences just ahead of them.
+    from attack import cards
+    cards.started()
+    cards.set_side(th_pos, None, entry_point)
+    for name in ('spell_rage', 'spell_freeze'):
+        if name in tabs:
+            n = int((spell_counts or {}).get(name, 0) or 0)
+            cards.queue_spell(name, n)
+            if spell_counts is not None:
+                spell_counts[name] = 0
+    return
+
+
+def _deploy_dragon_spells_at_once(tabs, entry_point, th_pos, spell_counts=None):
     t = tabs
     counts = spell_counts
     targets = build_dragon_spell_targets(entry_point, th_pos)
@@ -328,7 +344,21 @@ def deploy_siege_if_present(tabs, drop_point, vision=None):
 
 
 def dump_remaining_spells_on_th(vision, tabs, th_pos, spell_counts=None):
-    # Every remaining spell of every type is dropped directly on the Town Hall.
+    # UPDATE (20 Dec): every remaining spell is queued for what it does (attack/cards.py) instead of
+    # all going on the Town Hall at once.
+    from attack import cards
+    if th_pos:
+        cards.set_side(th_pos, None)
+    for name in tabs:
+        if name.startswith('spell_'):
+            n = int((spell_counts or {}).get(name, 0) or 0)
+            if n > 0:
+                cards.queue_spell(name, n)
+                spell_counts[name] = 0
+    return None
+
+
+def _dump_remaining_spells_on_th_at_once(vision, tabs, th_pos, spell_counts=None):
     th = th_pos
     counts = spell_counts
     v = vision
@@ -373,6 +403,25 @@ def dump_remaining_spells_on_th(vision, tabs, th_pos, spell_counts=None):
 
 
 def dump_remaining_troops(tabs, vision, side_line, center, troop_counts=None, exclude_names=None, width=280):
+    # UPDATE (20 Dec): what is left goes in by role (tanks first, wall breakers next to the Town Hall,
+    # swarms wide, support and healers last), see attack/cards.py.
+    from attack import cards
+    cards.set_side(getattr(vision, 'last_th_pos', None), side_line, center)
+    left = []
+    for name, tab_pos in tabs.items():
+        if not (name.startswith('troop_') or name.startswith('event_')) or name in set(exclude_names or []):
+            continue
+        n = vision.read_troop_count(tab_pos)
+        if n and n > 0:
+            left.append((name, tab_pos, int(n)))
+            if troop_counts is not None and name in troop_counts:
+                troop_counts[name] = 0
+    if left:
+        cards.drop_troops(vision, left, 'left over')
+
+
+def _dump_remaining_troops_one_line(tabs, vision, side_line, center, troop_counts=None, exclude_names=None,
+                                    width=280):
     counts = troop_counts
     excluded = set(exclude_names or [])
     dumped = []

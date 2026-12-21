@@ -32,6 +32,12 @@ def verdict(cfg, vision, gold, elixir, dark):
     if not (gold_full or elixir_full):
         _state['skips'] = 0
         return None
+    if gold_full and elixir_full and dark_full:
+        # FIX (21 Dec, GitHub issue 13): with every storage full the bot skipped 25 bases, then attacked
+        # one "anyway", again and again. Nothing can be kept then: never attack (the home village
+        # check rests the game instead, see economy.idle_gate).
+        print('[SMART] Every storage is full: skipping, nothing more can be kept')
+        return 'skip'
     if _state['skips'] >= MAX_SKIPS_IN_A_ROW:
         _state['skips'] = 0
         print('[SMART] Many bases skipped in a row, attacking this one anyway')

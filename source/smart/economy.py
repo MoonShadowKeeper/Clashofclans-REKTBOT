@@ -216,7 +216,8 @@ def report(cfg, full=None):
 # ------------------------------------------------------------------ rest when nothing fits
 def idle_gate(cfg, vision, full, pause_if_needed=None):
     """Close the game for a while when every storage is full. Returns a farming gate or None."""
-    if not (cfg or {}).get('SMART_ECON_IDLE_WHEN_FULL') or not full:
+    # "Do not farm what is already full" rests too when everything is full: attacking would keep nothing
+    if not ((cfg or {}).get('SMART_ECON_IDLE_WHEN_FULL') or (cfg or {}).get('SMART_SPEND_AWARE')) or not full:
         return None
     if not all(full.get(k) for k in ('gold', 'elixir', 'dark')):
         return None

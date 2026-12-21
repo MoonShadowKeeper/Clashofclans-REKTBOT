@@ -162,12 +162,17 @@ class ProfileManager:
         if frame is None or box is None:
             return False
         x, y, w, h = box
-        badge = frame[max(0, y + 10):y + h + 10, 1440:1555]
+        # FIX (21 Dec, GitHub issue 9, BlueStacks Air / macOS without Tesseract): the badge was looked
+        # for as a share of colour in a strip by the card's top. On the taller "Switch ID" cards it
+        # sits further down and is smaller, so the three accounts scored 0.004 / 0.027 / 0.026 (< 0.04)
+        # and were all taken for the login card. Counting coloured pixels over the card's height
+        # gives 124 / 468 / 515 for the accounts and 0 for the login card on that screen.
+        badge = frame[max(0, y - 10):y + 170, 1440:1555]
         if badge.size == 0:
             return False
         hsv = cv2.cvtColor(badge, cv2.COLOR_BGR2HSV)
-        coloured = (hsv[..., 1] > 90) & (hsv[..., 2] > 70)
-        return float(coloured.mean()) < 0.04
+        coloured = (hsv[..., 1] > 70) & (hsv[..., 2] > 70)
+        return int(coloured.sum()) < 60
 
     def _decode_profile_image(self, path):
         try:

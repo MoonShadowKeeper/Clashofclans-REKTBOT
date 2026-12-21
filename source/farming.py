@@ -2,6 +2,7 @@
 # Python 3.10. Pyarmor enter/exit wrappers stripped; local names re-chosen from usage.
 # Nested helper names (R, s, F, t, Z) are the real (minified) co_names from the binary.
 import time
+from attack import cards
 from adb import tap, save_treasure_screenshot, swipe
 from actions import (click_point, resolve_chest_reward_sequence, dismiss_home_star_bonus,
                      dismiss_home_popups, resolve_reward_scene, tap_return_home)
@@ -693,24 +694,25 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                 strategy = 'edragon'
                 module = ATTACK_STRATEGY_MODULES[strategy]
                 print('[ATTACK] Locked strategy selected in config; using edragon fallback')
+            cards.reset()
+            vision.last_th_pos = None            # this base's Town Hall, or the base centre: never the last one
+            vision.last_th_name = None
+            attack_start = time.time()
             try:
                 used = module.run_attack(adb, vision, cfg)
                 if isinstance(used, str):        # a strategy handed the attack to another one
                     strategy = used
-                try:                             # FIX (17 Nov): troops the game refused never stay behind
-                    from attack.attacklogic import sweep_leftover_troops
-                    sweep_leftover_troops(vision)
-                except Exception as e:
-                    print(f'[DEPLOY] Leftover check failed: {e.__class__.__name__}: {e}')
-                # UPDATE (20 Nov): spells beyond the right edge of a scrolling battle bar (13+ cards)
-                # were never played. Loot Maxxing does this itself, before it ends the battle.
-                if strategy != 'lootmax':
+                # NEW (20 Dec): every card left in the bar (every page of a scrolling bar) is used for
+                # what it is: troops by role, spells queued for their moment (attack/cards.py). Loot
+                # Maxxing places its own cards and ends the battle itself.
+                if strategy == 'lootmax':
+                    cards.stop()
+                else:
+                    cards.started(seconds_ago=max(0.0, time.time() - attack_start - 4))
                     try:
-                        from attack.attacklogic import deploy_hidden_cards
-                        seen = {k: v[0] for k, v in (getattr(vision, 'tab_matches', {}) or {}).items() if v}
-                        deploy_hidden_cards(vision, seen, getattr(vision, 'last_th_pos', None))
+                        cards.play_bar(vision, 'left over or beyond the end of the bar')
                     except Exception as e:
-                        print(f'[ATTACK] Cards beyond the bar were not played: {e.__class__.__name__}: {e}')
+                        print(f'[ATTACK] Cards left in the bar were not played: {e.__class__.__name__}: {e}')
                 print('[BATTLE] Attack finished, waiting for battle to end')
             except Exception as e:
                 print(f"[ATTACK] Strategy '{strategy}' crashed: {e.__class__.__name__}: {e}")
@@ -722,8 +724,6 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
         # ------------------------------------------------------------ IN_BATTLE
         elif state == IN_BATTLE:
             battle_start = time.time()
-            next_sweep = time.time() + LEFTOVER_SWEEP_SECONDS
-            hidden_rounds = 0
             battle_end.reset()
             frozen = builder_base._FreezeCheck()   # new: a hung game (dimmed, clock stopped) -> recover now
             while True:
@@ -750,7 +750,7 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                         state = BATTLE_END
                         break
                     return 'RECOVERY'
-                if not fast_forwarded:
+                if not fast_forwarded and not cards.pending():   # spells still to cast: normal speed
                     screen = vision.grab()
                     ff = vision.match_template(screen, 'fastforward', 0.85, region=fp.BATTLE_FASTFORWARD_REGION)
                     if ff:
@@ -775,29 +775,19 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                         # FIX (11 Dec, seen live): a reward can be troops (an x21 card appeared at the
                         # start of the bar after the attack had finished) and they were never used.
                         time.sleep(3)
-                        next_sweep = 0.0
-                # every LEFTOVER_SWEEP_SECONDS, and right after a reward pick: play what is new in the bar
-                if time.time() >= next_sweep:
-                    next_sweep = time.time() + LEFTOVER_SWEEP_SECONDS
-                    try:
-                        from attack.attacklogic import sweep_leftover_troops
-                        sweep_leftover_troops(vision)
-                    except Exception as e:                # BotStopped is not an Exception: it passes
-                        print(f'[DEPLOY] Leftover check failed: {e.__class__.__name__}: {e}')
-                    # FIX (18 Dec): cards beyond the bar's right edge that a reward window interrupted
-                    if getattr(vision, 'hidden_cards_left', False) and hidden_rounds < 3 \
-                            and not vision.is_battle_end():
-                        hidden_rounds += 1
-                        try:
-                            from attack.attacklogic import deploy_hidden_cards
-                            deploy_hidden_cards(vision, {}, getattr(vision, 'last_th_pos', None), only_counted=True)
+                        try:                     # reward troops / spells right away
+                            cards.play_bar(vision, 'from the reward')
                         except Exception as e:
-                            print(f'[ATTACK] Cards beyond the bar were not played: {e.__class__.__name__}: {e}')
+                            print(f'[DEPLOY] Reward cards not played: {e.__class__.__name__}: {e}')
+                # spells that are due, and every few seconds the whole bar: cards that appeared later
+                if not vision.is_battle_end():
+                    cards.in_battle(vision)
                 time.sleep(1.5)
             continue
 
         # ------------------------------------------------------------ BATTLE_END
         elif state == BATTLE_END:
+            cards.stop()
             print('[BATTLE]Battle ended')
             gold, elixir, dark = vision.read_battle_end_loot()
             stats.gold_gained += gold

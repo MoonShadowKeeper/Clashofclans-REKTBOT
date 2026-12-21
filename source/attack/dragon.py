@@ -51,6 +51,8 @@ def run_attack(adb, vision, active_config=None):
     side_idx = closest_side_index(smart.entry_point(active_config, v, th_pos), THREE_SIDES)
     side_line = THREE_SIDES[side_idx]
     center = closest_point_on_line_with_margin(th_pos, side_line, width / 2)
+    from attack import cards                 # leftovers and spells follow this side (attack/cards.py)
+    cards.set_side(th_pos, side_line, center)
 
     if not main_count or main_count <= 0:
         main_count = FALLBACK_DRAGON

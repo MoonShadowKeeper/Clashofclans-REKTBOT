@@ -19,6 +19,7 @@ import defaults
 from utils.runtime_paths import resolve_resource_path, app_root, bundle_root
 from fixed_points import crop
 
+TH_MIN_SCORE = 0.65
 VISION_DEBUG = False
 ATTACK_DEBUG = False
 ARMY_DEBUG = False
@@ -642,15 +643,26 @@ class Vision:
                     best_score = score
                     best_pos = (cx, cy)
                     best_name = name
+        # FIX (20 Dec, measured on 9 battle screens): any peak of 0.4 was taken, and with today's Town
+        # Hall art no template matches at all, so a random spot won every time (always "th7", at the
+        # attacker's name, a corner, a decoration: 0.44-0.56). Spells and the attack side were aimed
+        # at it. Now a match must be convincing; otherwise the attack aims at the base centre.
+        if best_pos and best_score < TH_MIN_SCORE:
+            print(f'[VISION]TH not recognised (best {best_name} {best_score:.2f}), aiming at the base centre')
+            B.last_th_pos = None
+            B.last_th_name = None
+            B._save_unknown_th(screen)
+            return None
         if best_pos:
             B.last_th_pos = best_pos
             B.last_th_name = best_name
-            print(f'[ATTACK] TH accepted: {best_name}')
+            print(f'[ATTACK] TH accepted: {best_name} ({best_score:.2f})')
             if THZONE_DEBUG:
                 print(f'[ATTACK DEBUG] TH accepted: {best_name} {best_pos} score={best_score:.3f}')
                 B.debug_draw_th_grid(screen, best_pos)
             return best_pos
         print('[VISION]TH not detected')
+        B.last_th_pos = None
         B._save_unknown_th(screen)
         return None
 
@@ -672,12 +684,8 @@ class Vision:
             pass
 
     def get_townhall_pos(A, fallback=(791, 429)):
-        pos = A.find_townhall()
-        if pos:
-            return pos
-        if A.last_th_pos:
-            return A.last_th_pos
-        return fallback
+        # the previous base's Town Hall is no guide to this one: the base centre is
+        return A.find_townhall() or fallback
 
     def detect_wall_level(C):
         screen = C.grab()
