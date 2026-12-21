@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDoubleS
 import control
 from utils.runtime_paths import resolve_resource_path, resolve_writable_path
 
+from crb import i18n
+from crb.i18n import N_, tr
 from crb import icons, schema, theme
 from crb.store import SettingsStore
 from crb.widgets import (Card, Choice, Segmented, SettingRow, StatTile, StatusPill, Stepper, TextField,
@@ -33,17 +35,17 @@ class _SmartBridge(QObject):
 
 
 NAV = [
-    ('dashboard', 'Dashboard', 'dashboard'),
-    ('attack', 'Attack', 'attack'),
-    ('village', 'Village', 'village'),
-    ('builder', 'Builder Base', 'builder'),
-    ('clan', 'Clan & Events', 'clan'),
-    ('schedule', 'Schedule', 'schedule'),
-    ('accounts', 'Accounts', 'accounts'),
-    ('emulator', 'Emulator', 'emulator'),
-    ('logs', 'Logs', 'logs'),
-    ('appearance', 'Appearance & Help', 'settings'),
-    ('smart', 'Smart', 'star'),
+    ('dashboard', N_('Dashboard'), 'dashboard'),
+    ('attack', N_('Attack'), 'attack'),
+    ('village', N_('Village'), 'village'),
+    ('builder', N_('Builder Base'), 'builder'),
+    ('clan', N_('Clan & Events'), 'clan'),
+    ('schedule', N_('Schedule'), 'schedule'),
+    ('accounts', N_('Accounts'), 'accounts'),
+    ('emulator', N_('Emulator'), 'emulator'),
+    ('logs', N_('Logs'), 'logs'),
+    ('appearance', N_('Appearance & Help'), 'settings'),
+    ('smart', N_('Smart'), 'star'),
 ]
 SETTING_PAGES = {'attack', 'village', 'builder', 'clan', 'schedule', 'accounts', 'emulator', 'smart'}
 _TAG = re.compile(r'^\s*\[([A-Z0-9_ ]+)\]\s?')
@@ -89,6 +91,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = SettingsStore()
         self.prefs = self.store.ui_prefs()
+        i18n.set_language(self.prefs.get('language', 'en'))   # before any text is built
         self.scheme = self.prefs.get('scheme', 'night')
         self.scale = float(self.prefs.get('text_scale', 1.0))
         set_reduce_motion(self.prefs.get('reduce_motion', False))
@@ -158,6 +161,7 @@ class MainWindow(QMainWindow):
         tl.setSpacing(0)
         self.page_title = QLabel()
         self.page_title.setObjectName('PageTitle')
+        self.page_title.setContentsMargins(0, 4, 0, 0)   # room for accents above capitals (Ö, Ü, İ)
         self.page_sub = QLabel()
         self.page_sub.setObjectName('PageSubtitle')
         self.page_sub.setWordWrap(True)
@@ -168,7 +172,7 @@ class MainWindow(QMainWindow):
         self.editing_label.setObjectName('Help')
         head.addWidget(self.editing_label, 0, Qt.AlignRight | Qt.AlignTop)
         rl.addLayout(head)
-        self.lock_banner = QLabel('The bot is running: settings are locked. Stop the bot to change them.')
+        self.lock_banner = QLabel(tr('The bot is running: settings are locked. Stop the bot to change them.'))
         self.lock_banner.setObjectName('Help')
         self.lock_banner.setVisible(False)
         rl.addWidget(self.lock_banner)
@@ -206,7 +210,7 @@ class MainWindow(QMainWindow):
         brand = QHBoxLayout()
         self.logo = QLabel()
         self.logo.setPixmap(icons.logo_pixmap(LOGO_PATH, 52))
-        self.logo.setAccessibleName('Clash Rekt Bot logo')
+        self.logo.setAccessibleName(tr('Clash Rekt Bot logo'))
         brand.addWidget(self.logo)
         self.wordmark = QLabel()
         self.wordmark.setObjectName('Wordmark')
@@ -219,19 +223,19 @@ class MainWindow(QMainWindow):
         self.update_badge = QPushButton('')       # shown while a new version is waiting (updates_ui.py)
         self.update_badge.setObjectName('UpdateBadge')
         self.update_badge.setCursor(Qt.PointingHandCursor)
-        self.update_badge.setAccessibleName('A new version of Clash Rekt Bot is available')
+        self.update_badge.setAccessibleName(tr('A new version of Clash Rekt Bot is available'))
         self.update_badge.setVisible(False)
         lay.addWidget(self.update_badge, 0, Qt.AlignLeft)
         lay.addSpacing(10)
 
         self.nav_buttons = {}
         for i, (key, label, icon_name) in enumerate(NAV):
-            b = QPushButton(f'  {label}'.replace('&', '&&'))     # '&' would become a mnemonic
+            b = QPushButton(f'  {tr(label)}'.replace('&', '&&'))     # '&' would become a mnemonic
             b.setObjectName('Nav')
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip(f'{label}  (Ctrl+{(i + 1) % 10})' if i < 10 else label)
-            b.setAccessibleName(f'{label} page')
+            b.setToolTip(f'{tr(label)}  (Ctrl+{(i + 1) % 10})' if i < 10 else tr(label))
+            b.setAccessibleName(tr('{0} page').format(tr(label)))
             b.clicked.connect(lambda _c=False, k=key: self.go(k))
             b._icon_name = icon_name
             self.nav_buttons[key] = b
@@ -245,20 +249,20 @@ class MainWindow(QMainWindow):
         self.target_label.setWordWrap(True)
         lay.addWidget(self.target_label)
         lay.addSpacing(6)
-        self.btn_start = QPushButton('  Start bot')
+        self.btn_start = QPushButton(tr('  Start bot'))
         self.btn_start.setObjectName('Primary')
         self.btn_start.setProperty('class', 'Big')
         self.btn_start.setMinimumHeight(48)
-        self.btn_start.setToolTip('Start the bot (F5)')
+        self.btn_start.setToolTip(tr('Start the bot (F5)'))
         self.btn_start.clicked.connect(self.start_bot)
         lay.addWidget(self.btn_start)
         row = QHBoxLayout()
-        self.btn_pause = QPushButton('  Pause')
-        self.btn_pause.setToolTip('Pause / resume (F6)')
+        self.btn_pause = QPushButton(tr('  Pause'))
+        self.btn_pause.setToolTip(tr('Pause / resume (F6)'))
         self.btn_pause.clicked.connect(self.toggle_pause)
-        self.btn_stop = QPushButton('  Stop')
+        self.btn_stop = QPushButton(tr('  Stop'))
         self.btn_stop.setObjectName('Danger')
-        self.btn_stop.setToolTip('Stop the bot (F7)')
+        self.btn_stop.setToolTip(tr('Stop the bot (F7)'))
         self.btn_stop.clicked.connect(self.stop_bot)
         row.addWidget(self.btn_pause)
         row.addWidget(self.btn_stop)
@@ -275,19 +279,19 @@ class MainWindow(QMainWindow):
         hero = Card(scheme=self.scheme)
         hl = QHBoxLayout()
         txt = QVBoxLayout()
-        self.hero_status = QLabel('Ready when you are.')
+        self.hero_status = QLabel(tr('Ready when you are.'))
         self.hero_status.setObjectName('CardTitle')
-        self.hero_detail = QLabel('Press Start: the bot opens the emulator and Clash of Clans by itself.')
+        self.hero_detail = QLabel(tr('Press Start: the bot opens the emulator and Clash of Clans by itself.'))
         self.hero_detail.setObjectName('Help')
         self.hero_detail.setWordWrap(True)
         txt.addWidget(self.hero_status)
         txt.addWidget(self.hero_detail)
         hl.addLayout(txt, 1)
-        self.hero_start = QPushButton('  START')
+        self.hero_start = QPushButton(tr('  START'))
         self.hero_start.setObjectName('Primary')
         self.hero_start.setMinimumSize(190, 56)
         self.hero_start.clicked.connect(self._hero_clicked)
-        self.hero_start.setAccessibleName('Start or stop the bot')
+        self.hero_start.setAccessibleName(tr('Start or stop the bot'))
         hl.addWidget(self.hero_start)
         hero.body.addLayout(hl)
         lay.addWidget(hero)
@@ -296,28 +300,28 @@ class MainWindow(QMainWindow):
         grid.setSpacing(12)
         c = theme.colors(self.scheme)
         self.tiles = {
-            'runtime': StatTile('Runtime', 'clock', c['info']),
-            'attacks': StatTile('Attacks', 'attack', c['primary']),
-            'gold': StatTile('Gold', 'gold', c['gold']),
-            'elixir': StatTile('Elixir', 'elixir', '#D85CFF'),
-            'dark': StatTile('Dark elixir', 'dark', c['muted']),
-            'walls': StatTile('Walls upgraded', 'wall', c['success']),
+            'runtime': StatTile(tr('Runtime'), 'clock', c['info']),
+            'attacks': StatTile(tr('Attacks'), 'attack', c['primary']),
+            'gold': StatTile(tr('Gold'), 'gold', c['gold']),
+            'elixir': StatTile(tr('Elixir'), 'elixir', '#D85CFF'),
+            'dark': StatTile(tr('Dark elixir'), 'dark', c['muted']),
+            'walls': StatTile(tr('Walls upgraded'), 'wall', c['success']),
         }
         for i, t in enumerate(self.tiles.values()):
             grid.addWidget(t, i // 3, i % 3)
         lay.addLayout(grid)
 
-        stars = Card('Stars per attack', 'How the attacks this session went.', 'star', self.scheme)
+        stars = Card(tr('Stars per attack'), tr('How the attacks this session went.'), 'star', self.scheme)
         sl = QHBoxLayout()
         self.star_tiles = []
         for n in range(4):
-            t = StatTile(f'{n} star{"s" if n != 1 else ""}', 'star', c['gold'] if n else c['faint'])
+            t = StatTile((tr('1 star') if n == 1 else tr('{0} stars').format(n)), 'star', c['gold'] if n else c['faint'])
             self.star_tiles.append(t)
             sl.addWidget(t)
         stars.body.addLayout(sl)
         lay.addWidget(stars)
 
-        quick = Card('Quick switches', 'The most used options. Everything else is on the other pages.',
+        quick = Card(tr('Quick switches'), tr('The most used options. Everything else is on the other pages.'),
                      'settings', self.scheme)
         qg = QGridLayout()
         qg.setHorizontalSpacing(24)
@@ -333,17 +337,17 @@ class MainWindow(QMainWindow):
         quick.body.addLayout(qg)
         lay.addWidget(quick)
 
-        recent = Card('Recent activity', '', 'logs', self.scheme)
+        recent = Card(tr('Recent activity'), '', 'logs', self.scheme)
         self.mini_log = QPlainTextEdit()
         self.mini_log.setObjectName('Log')
         self.mini_log.setReadOnly(True)
         self.mini_log.setMaximumBlockCount(14)
         self.mini_log.setFixedHeight(190)
-        self.mini_log.setAccessibleName('Recent activity log')
+        self.mini_log.setAccessibleName(tr('Recent activity log'))
         recent.add(self.mini_log)
         lay.addWidget(recent)
         lay.addStretch(1)
-        return self._scroll(page), 'Start the bot and watch how it is doing.'
+        return self._scroll(page), tr('Start the bot and watch how it is doing.')
 
     def _page_settings(self, page_key):
         spec = next(p for p in schema.PAGES if p[0] == page_key)
@@ -353,7 +357,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 8, 8)
         lay.setSpacing(14)
         for card_title, hint, icon_name, keys in cards:
-            card = Card(card_title, hint, icon_name, self.scheme)
+            card = Card(tr(card_title), tr(hint), icon_name, self.scheme)
             for i, key in enumerate(keys):
                 if i:
                     card.add_divider()
@@ -362,13 +366,13 @@ class MainWindow(QMainWindow):
                     self.strategy_info = QLabel()
                     self.strategy_info.setObjectName('Help')
                     self.strategy_info.setWordWrap(True)
-                    self.strategy_info.setAccessibleName('Army suggestion for the selected strategy')
+                    self.strategy_info.setAccessibleName(tr('Army suggestion for the selected strategy'))
                     card.add(self.strategy_info)
             lay.addWidget(card)
         if page_key == 'smart':
             lay.addWidget(self._smart_tools())
         lay.addStretch(1)
-        return self._scroll(page), sub
+        return self._scroll(page), tr(sub)
 
     def _make_row(self, key):
         meta = schema.BY_KEY[key]
@@ -381,13 +385,14 @@ class MainWindow(QMainWindow):
             ctl.valueChanged.connect(lambda v, k=key: self._changed(k, v))
         elif kind == 'choice':
             choices = self._choices(key)
-            if len(choices) <= 3 and key not in ('CSV_ATTACK_SCRIPT', 'WAR_CSV_SCRIPT', 'START_PROFILE'):
+            names = key in ('CSV_ATTACK_SCRIPT', 'WAR_CSV_SCRIPT', 'START_PROFILE')   # file / account names
+            if len(choices) <= 3 and not names:
                 ctl = Segmented(choices)
             else:
-                ctl = Choice(choices)
+                ctl = Choice(choices, translate=not names)
             ctl.valueChanged.connect(lambda v, k=key: self._changed(k, v))
         else:
-            ctl = TextField(meta['label'])
+            ctl = TextField(tr(meta['label']))
             ctl.valueChanged.connect(lambda v, k=key: self._changed(k, v))
         row = SettingRow(schema.title(key), schema.help_text(key), ctl)
         self.rows[key] = row
@@ -404,7 +409,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 return []
         if key == 'START_PROFILE':
-            return [('', '(first enabled account)')] + [(n, n) for n in self._enabled_profiles()]
+            return [('', tr('(first enabled account)'))] + [(n, n) for n in self._enabled_profiles()]
         return []
 
     def _page_accounts(self):
@@ -412,8 +417,8 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 8, 8)
         lay.setSpacing(14)
-        card = Card('Multiple accounts', 'Rotate between several Clash of Clans accounts (Supercell ID). '
-                    'At the first Start the bot learns your accounts from the switch-account screen.',
+        card = Card(tr('Multiple accounts'), tr('Rotate between several Clash of Clans accounts (Supercell ID). '
+                    'At the first Start the bot learns your accounts from the switch-account screen.'),
                     'accounts', self.scheme)
         for i, key in enumerate(schema.ACCOUNT_KEYS):
             if i:
@@ -421,21 +426,21 @@ class MainWindow(QMainWindow):
             card.add(self._make_row(key))
         lay.addWidget(card)
 
-        plist = Card('Your accounts', 'Ticked accounts are played, in this order. Select one and press '
-                     '"Edit its settings" to give it its own settings; otherwise all accounts share the main settings.',
+        plist = Card(tr('Your accounts'), tr('Ticked accounts are played, in this order. Select one and press '
+                     '"Edit its settings" to give it its own settings; otherwise all accounts share the main settings.'),
                      'accounts', self.scheme)
         self.profile_list = QListWidget()
         self.profile_list.setMinimumHeight(220)
-        self.profile_list.setAccessibleName('Accounts list')
+        self.profile_list.setAccessibleName(tr('Accounts list'))
         self.profile_list.itemChanged.connect(lambda _i: self._save_profile_order())
         plist.add(self.profile_list)
         btns = QHBoxLayout()
-        self.btn_up = QPushButton('Move up')
-        self.btn_down = QPushButton('Move down')
-        self.btn_edit_profile = QPushButton('Edit its settings')
-        self.btn_rename = QPushButton('Rename / match')
-        self.btn_global = QPushButton('Back to main settings')
-        self.btn_delete_profiles = QPushButton('Forget all accounts')
+        self.btn_up = QPushButton(tr('Move up'))
+        self.btn_down = QPushButton(tr('Move down'))
+        self.btn_edit_profile = QPushButton(tr('Edit its settings'))
+        self.btn_rename = QPushButton(tr('Rename / match'))
+        self.btn_global = QPushButton(tr('Back to main settings'))
+        self.btn_delete_profiles = QPushButton(tr('Forget all accounts'))
         self.btn_delete_profiles.setObjectName('Danger')
         self.btn_up.clicked.connect(lambda: self._move_profile(-1))
         self.btn_down.clicked.connect(lambda: self._move_profile(1))
@@ -450,40 +455,40 @@ class MainWindow(QMainWindow):
         plist.body.addLayout(btns)
         lay.addWidget(plist)
         lay.addStretch(1)
-        return self._scroll(page), 'Play several accounts one after another.'
+        return self._scroll(page), tr('Play several accounts one after another.')
 
     def _page_emulator(self):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 8, 8)
         lay.setSpacing(14)
-        card = Card('Your emulator', 'Any Android emulator with ADB works. The bot needs a 1600 x 900 '
-                    '(landscape) screen; see the README for setup steps per emulator.', 'emulator', self.scheme)
+        card = Card(tr('Your emulator'), tr('Any Android emulator with ADB works. The bot needs a 1600 x 900 '
+                    '(landscape) screen; see the README for setup steps per emulator.'), 'emulator', self.scheme)
         import startup
         self.emu_choice = Segmented([(k, startup.get_emulator_display_name(k))
                                      for k in startup.get_supported_emulators()])
         self.emu_choice.valueChanged.connect(self._emulator_picked)
-        card.add(SettingRow('Emulator', 'Pick yours. "Other" works for any emulator: just enter its ADB port.',
+        card.add(SettingRow(tr('Emulator'), tr('Pick yours. "Other" works for any emulator: just enter its ADB port.'),
                             self.emu_choice))
         card.add_divider()
         self.emu_ip = TextField('127.0.0.1')
         self.emu_ip.setMinimumWidth(160)
         self.emu_ip.valueChanged.connect(lambda v: self._changed('EMULATOR_IP', v or '127.0.0.1'))
-        card.add(SettingRow('ADB address', 'Usually 127.0.0.1 (this computer).', self.emu_ip))
+        card.add(SettingRow(tr('ADB address'), tr('Usually 127.0.0.1 (this computer).'), self.emu_ip))
         card.add_divider()
         self.emu_port = TextField('5555')
         self.emu_port.setMinimumWidth(160)
         self.emu_port.valueChanged.connect(self._port_entered)
-        card.add(SettingRow('ADB port', 'Filled in for you when you pick an emulator; change it for a '
-                            'second instance or an emulator listed as "Other".', self.emu_port))
+        card.add(SettingRow(tr('ADB port'), tr('Filled in for you when you pick an emulator; change it for a '
+                            'second instance or an emulator listed as "Other".'), self.emu_port))
         lay.addWidget(card)
 
-        tools = Card('Check the connection', 'Find running emulators and test that the bot can see the game.',
+        tools = Card(tr('Check the connection'), tr('Find running emulators and test that the bot can see the game.'),
                      'link', self.scheme)
         tb = QHBoxLayout()
-        self.btn_detect = QPushButton('  Find running emulators')
+        self.btn_detect = QPushButton(tr('  Find running emulators'))
         self.btn_detect.clicked.connect(self._detect_devices)
-        self.btn_test = QPushButton('  Test connection')
+        self.btn_test = QPushButton(tr('  Test connection'))
         self.btn_test.setObjectName('Primary')
         self.btn_test.clicked.connect(self._test_connection)
         tb.addWidget(self.btn_detect)
@@ -492,49 +497,49 @@ class MainWindow(QMainWindow):
         tools.body.addLayout(tb)
         self.device_list = QListWidget()
         self.device_list.setMaximumHeight(130)
-        self.device_list.setAccessibleName('Emulators found')
+        self.device_list.setAccessibleName(tr('Emulators found'))
         self.device_list.itemDoubleClicked.connect(self._device_chosen)
         tools.add(self.device_list)
-        self.emu_result = QLabel('Not tested yet.')
+        self.emu_result = QLabel(tr('Not tested yet.'))
         self.emu_result.setObjectName('Help')
         self.emu_result.setWordWrap(True)
         tools.add(self.emu_result)
         lay.addWidget(tools)
 
-        zoom = Card('Scenery zoom', 'Some sceneries zoom out further than others. The bot measures your '
-                    'village and zooms to the right level by itself; the result per scenery is remembered.',
+        zoom = Card(tr('Scenery zoom'), tr('Some sceneries zoom out further than others. The bot measures your '
+                    'village and zooms to the right level by itself; the result per scenery is remembered.'),
                     'zoom', self.scheme)
         zr = QHBoxLayout()
         self.zoom_info = QLabel()
         self.zoom_info.setObjectName('Help')
         self.zoom_info.setWordWrap(True)
         zr.addWidget(self.zoom_info, 1)
-        reset = QPushButton('Forget zoom calibration')
+        reset = QPushButton(tr('Forget zoom calibration'))
         reset.clicked.connect(self._reset_zoom)
         zr.addWidget(reset)
         zoom.body.addLayout(zr)
         lay.addWidget(zoom)
         lay.addStretch(1)
         self._refresh_zoom_info()
-        return self._scroll(page), 'Connect the bot to your Android emulator.'
+        return self._scroll(page), tr('Connect the bot to your Android emulator.')
 
     def _page_logs(self):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
-        self.log_filter = Choice([('all', 'Everything'), ('important', 'Important only'),
-                                  ('attacks', 'Attacks and results'), ('errors', 'Problems only')])
+        self.log_filter = Choice([('all', N_('Everything')), ('important', N_('Important only')),
+                                  ('attacks', N_('Attacks and results')), ('errors', N_('Problems only'))])
         self.log_filter.setMinimumWidth(200)
-        self.log_filter.setAccessibleName('Log filter')
+        self.log_filter.setAccessibleName(tr('Log filter'))
         self.log_filter.valueChanged.connect(lambda _v: self._rebuild_log())
         self.log_search = QLineEdit()
-        self.log_search.setPlaceholderText('Search the log…')
-        self.log_search.setAccessibleName('Search the log')
+        self.log_search.setPlaceholderText(tr('Search the log…'))
+        self.log_search.setAccessibleName(tr('Search the log'))
         self.log_search.textChanged.connect(lambda _t: self._rebuild_log())
-        copy = QPushButton('Copy')
+        copy = QPushButton(tr('Copy'))
         copy.clicked.connect(lambda: QApplication.clipboard().setText(self.log_view.toPlainText()))
-        folder = QPushButton('  Open log folder')
+        folder = QPushButton(tr('  Open log folder'))
         folder.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(resolve_writable_path('logs')))))
         bar.addWidget(self.log_filter)
         bar.addWidget(self.log_search, 1)
@@ -545,21 +550,21 @@ class MainWindow(QMainWindow):
         self.log_view.setObjectName('Log')
         self.log_view.setReadOnly(True)
         self.log_view.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.log_view.setAccessibleName('Bot log')
+        self.log_view.setAccessibleName(tr('Bot log'))
         lay.addWidget(self.log_view, 1)
         self._log_lines = []
-        return page, 'Everything the bot does, live. A copy of each session is saved in the log folder.'
+        return page, tr('Everything the bot does, live. A copy of each session is saved in the log folder.')
 
     def _page_appearance(self):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 8, 8)
         lay.setSpacing(14)
-        card = Card('Look and feel', '', 'settings', self.scheme)
+        card = Card(tr('Look and feel'), '', 'settings', self.scheme)
         self.scheme_choice = Segmented([(k, v['name']) for k, v in theme.SCHEMES.items()])
         self.scheme_choice.setValue(self.scheme)
         self.scheme_choice.valueChanged.connect(self._set_scheme)
-        card.add(SettingRow('Colour scheme', 'High Contrast uses pure black and white with thick focus outlines.',
+        card.add(SettingRow(tr('Colour scheme'), tr('High Contrast uses pure black and white with thick focus outlines.'),
                             self.scheme_choice))
         card.add_divider()
         self.scale_slider = QSlider(Qt.Horizontal)
@@ -571,43 +576,60 @@ class MainWindow(QMainWindow):
         self.scale_slider.sliderReleased.connect(lambda: self._set_scale(self.scale_slider.value() / 100))
         self.scale_slider.valueChanged.connect(
             lambda v: self.scale_slider.isSliderDown() or self._set_scale(v / 100))
-        card.add(SettingRow('Text size', 'Also Ctrl + / Ctrl − anywhere in the app.', self.scale_slider))
+        card.add(SettingRow(tr('Text size'), tr('Also Ctrl + / Ctrl − anywhere in the app.'), self.scale_slider))
         card.add_divider()
         self.motion_switch = ToggleSwitch(self.scheme)
         self.motion_switch.setChecked(bool(self.prefs.get('reduce_motion', False)))
         self.motion_switch.toggled.connect(self._set_reduce_motion)
-        card.add(SettingRow('Reduce motion', 'Switches flip instantly instead of sliding.', self.motion_switch))
+        card.add(SettingRow(tr('Reduce motion'), tr('Switches flip instantly instead of sliding.'), self.motion_switch))
+        card.add_divider()
+        # NEW (21 Dec): the app's language. The game itself stays in English (the bot reads its buttons).
+        self.lang_choice = Choice(i18n.available())
+        self.lang_choice.setValue(i18n.language())
+        self.lang_choice.valueChanged.connect(self._set_language)
+        card.add(SettingRow(tr('Language'), tr('The language of this app. Clash of Clans itself must stay in English, '
+                                               'and the bot\'s own log lines stay in English.'), self.lang_choice))
+        self.lang_note = QLabel()
+        self.lang_note.setObjectName('Help')
+        self.lang_note.setWordWrap(True)
+        self.lang_restart = QPushButton(tr('  Restart now'))
+        self.lang_restart.clicked.connect(self._restart_app)
+        lr = QHBoxLayout()
+        lr.addWidget(self.lang_note, 1)
+        lr.addWidget(self.lang_restart)
+        card.body.addLayout(lr)
+        self.lang_note.setVisible(False)
+        self.lang_restart.setVisible(False)
         lay.addWidget(card)
 
-        keys = Card('Keyboard', 'Everything works without a mouse: Tab moves between controls, Space or Enter '
-                    'flips a switch or presses a button.', 'info', self.scheme)
-        lines = ['F5  Start', 'F6  Pause / resume', 'F7  Stop', 'Ctrl+1 … Ctrl+0  Go to a page',
-                 'Ctrl + / Ctrl −  Bigger / smaller text']
+        keys = Card(tr('Keyboard'), tr('Everything works without a mouse: Tab moves between controls, Space or Enter '
+                    'flips a switch or presses a button.'), 'info', self.scheme)
+        lines = [N_('F5  Start'), N_('F6  Pause / resume'), N_('F7  Stop'), N_('Ctrl+1 … Ctrl+0  Go to a page'),
+                 N_('Ctrl + / Ctrl −  Bigger / smaller text')]
         for ln in lines:
-            l = QLabel(ln)
+            l = QLabel(tr(ln))
             l.setObjectName('Help')
             keys.add(l)
         lay.addWidget(keys)
 
         lay.addWidget(self.updates.build_card(self.scheme))
 
-        about = Card(theme.APP_NAME, f'Version {theme.APP_VERSION}. Setup guides and troubleshooting are in the '
-                     'README next to this app.', 'info', self.scheme)
+        about = Card(theme.APP_NAME, tr('Version {0}. Setup guides and troubleshooting are in the README next to this app.').format(theme.APP_VERSION), 'info', self.scheme)
         ab = QHBoxLayout()
-        readme = QPushButton('  Open README')
+        readme = QPushButton(tr('  Open README'))
         readme.clicked.connect(self._open_readme)
         ab.addWidget(readme)
         ab.addStretch(1)
         about.body.addLayout(ab)
         lay.addWidget(about)
         lay.addStretch(1)
-        return self._scroll(page), 'Make the app comfortable to use.'
+        return self._scroll(page), tr('Make the app comfortable to use.')
 
     # ================================================================== navigation / theme
     def go(self, key):
         idx, label, sub, _w = self.pages[key]
         self.stack.setCurrentIndex(idx)
-        self.page_title.setText(label.upper())
+        self.page_title.setText(i18n.upper(tr(label)))
         self.page_sub.setText(sub)
         for k, b in self.nav_buttons.items():
             b.setChecked(k == key)
@@ -625,9 +647,8 @@ class MainWindow(QMainWindow):
         app.setStyleSheet(theme.stylesheet(self.scheme, self.scale))
         self.sidebar.setFixedWidth(int(250 * max(1.0, self.scale)))     # room for bigger text
         c = theme.colors(self.scheme)
-        self.wordmark.setText(f'<span style="color:{c["text"]}">CLASH</span> '
-                              f'<span style="color:{c["primary"]}">REKT</span><br>'
-                              f'<span style="color:{c["gold"]}; font-size:70%">BOT</span>')
+        self.wordmark.setText(f'<span style="color:{c["text"]}">CLASH</span> <span style="color:{c["primary"]}">REKT</span>'
+                              f'<br><span style="color:{c["gold"]}; font-size:70%">BOT</span>')
         for b in self.nav_buttons.values():
             b.setIcon(icons.icon(b._icon_name, c['muted'], 20))
         self.btn_start.setIcon(icons.icon('play', c['primary_text'], 18))
@@ -661,6 +682,56 @@ class MainWindow(QMainWindow):
     def _set_reduce_motion(self, on):
         set_reduce_motion(on)
         self.store.save_ui_prefs(reduce_motion=bool(on))
+
+    def _set_language(self, code):
+        if not code:
+            return
+        self.store.save_ui_prefs(language=code)
+        changed = code != i18n.language()
+        names = dict(i18n.LANGS)
+        # Said in the chosen language when there is one, so the user can read it.
+        note = {'tr': 'Dil, uygulama yeniden başlatıldığında değişir.'}.get(code, 'The language changes when the app restarts.')
+        self.lang_note.setText(f'{names.get(code, code)}: {note}' if changed else '')
+        self.lang_note.setVisible(changed)
+        self.lang_restart.setVisible(changed)
+
+    def _restart_app(self):
+        """Close the app and open it again (for a new language). Never while the bot runs."""
+        if self.worker.isRunning():
+            QMessageBox.information(self, theme.APP_NAME, tr('Stop the bot first, then restart the app.'))
+            return
+        import subprocess
+        from updates import client
+        python = sys.executable
+        if os.name == 'nt' and python.lower().endswith('python.exe') and os.path.exists(python[:-10] + 'pythonw.exe'):
+            python = python[:-10] + 'pythonw.exe'
+        args = client._relaunch(False)['args']
+        script = str(client.ROOT / 'runtime' / 'run_bot.py')
+        # Waits until this app has really ended (at most 30 s), so two copies never run at once.
+        wait = ('import subprocess, sys, time\n'
+                'pid, t = int(sys.argv[1]), time.time()\n'
+                'try:\n'
+                '    import psutil\n'
+                '    while psutil.pid_exists(pid) and time.time() - t < 30:\n'
+                '        time.sleep(0.3)\n'
+                'except Exception:\n'
+                '    time.sleep(5)\n'
+                'time.sleep(0.5)\n'
+                'subprocess.Popen(sys.argv[2:], close_fds=True)\n')
+        kwargs = dict(cwd=str(client.ROOT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL, close_fds=True)
+        if os.name == 'nt':
+            kwargs['creationflags'] = 0x00000008 | 0x00000200     # detached, own process group
+        else:
+            kwargs['start_new_session'] = True
+        try:
+            proc = subprocess.Popen([python, '-c', wait, str(os.getpid()), python, script] + args, **kwargs)
+            client.KEEP_PIDS.add(proc.pid)          # crb.app.cleanup_children() must not end it
+        except Exception as e:
+            QMessageBox.warning(self, theme.APP_NAME, tr('Could not restart the app: {0}').format(e))
+            return
+        print('[CRB] Restarting the app for the new language')
+        self.close()
 
     def _shortcuts(self):
         for i, (key, _l, _i) in enumerate(NAV[:10]):        # Ctrl+1..Ctrl+0: the first ten pages
@@ -754,7 +825,7 @@ class MainWindow(QMainWindow):
         cfg = cfg if cfg is not None else self.store.load()
         strat = self.store.get('SELECTED_ATTACK_STRATEGY', cfg)
         text = schema.STRATEGY_HELP.get(strat, '')
-        self.strategy_info.setText('Suggested army:\n' + text if text else '')
+        self.strategy_info.setText(tr('Suggested army:') + '\n' + tr(text) if text else '')
 
     def _refresh_target_label(self):
         import startup
@@ -765,8 +836,8 @@ class MainWindow(QMainWindow):
 
     def _refresh_editing_label(self):
         p = self.store.profile
-        self.editing_label.setText(f'Editing settings of account: {p}' if p else
-                                   ('Editing the main settings' if self.store.get('MULTI_VILLAGE_ENABLED') else ''))
+        self.editing_label.setText(tr('Editing settings of account: {0}').format(p) if p else
+                                   (tr('Editing the main settings') if self.store.get('MULTI_VILLAGE_ENABLED') else ''))
 
     # ================================================================== bot control
     def _hero_clicked(self):
@@ -817,7 +888,7 @@ class MainWindow(QMainWindow):
         self.btn_stop.setEnabled(on)
         self.hero_start.setEnabled(True)
         c = theme.colors(self.scheme)
-        self.hero_start.setText('  STOP' if on else '  START')
+        self.hero_start.setText(tr('  STOP') if on else tr('  START'))
         self.hero_start.setIcon(icons.icon('stop' if on else 'play', c['primary_text'], 20))
         self.lock_banner.setVisible(on)
         for key in ('emulator', 'accounts'):
@@ -825,9 +896,9 @@ class MainWindow(QMainWindow):
         self.btn_detect.setEnabled(not on)
         self._refresh_dependencies()
         self.side_status.set_state('Running' if on else 'Stopped')
-        self.hero_status.setText('The bot is playing.' if on else 'Ready when you are.')
-        self.hero_detail.setText('Settings are locked while it runs. Stop it to change them.' if on else
-                                 'Press Start: the bot opens the emulator and Clash of Clans by itself.')
+        self.hero_status.setText(tr('The bot is playing.') if on else tr('Ready when you are.'))
+        self.hero_detail.setText(tr('Settings are locked while it runs. Stop it to change them.') if on else
+                                 tr('Press Start: the bot opens the emulator and Clash of Clans by itself.'))
 
     def _on_status(self, status):
         if status == 'Running':
@@ -835,11 +906,11 @@ class MainWindow(QMainWindow):
                 self._set_running(True)
             self.paused = False
             self.side_status.set_state('Running')
-            self.btn_pause.setText('  Pause')
+            self.btn_pause.setText(tr('  Pause'))
         elif status == 'Paused':
             self.paused = True
             self.side_status.set_state('Paused')
-            self.btn_pause.setText('  Resume')
+            self.btn_pause.setText(tr('  Resume'))
         elif status == 'Stopped':
             # FIX (Q23): the old UI never unlocked when the bot stopped by itself
             if not self.worker.isRunning():
@@ -862,9 +933,9 @@ class MainWindow(QMainWindow):
         if title == 'Profile Calibration':
             guide = resolve_resource_path('assets/profile_guide.png')
             if guide.exists():
-                box.setInformativeText('Open the in-game Settings → Supercell ID "switch account" screen, '
-                                       'then press Continue.')
-        box.addButton('Continue', QMessageBox.AcceptRole)
+                box.setInformativeText(tr('Open the in-game Settings → Supercell ID "switch account" screen, '
+                                       'then press Continue.'))
+        box.addButton(tr('Continue'), QMessageBox.AcceptRole)
         box.exec()
         control.BotControl.continue_clicked()
 
@@ -878,9 +949,9 @@ class MainWindow(QMainWindow):
             t = self.tiles
             t['runtime'].set(stats.elapsed_hhmmss())
             t['attacks'].set(f'{stats.total_attacks:,}')
-            t['gold'].set(f'{stats.gold_gained:,}', f'{getattr(stats, "_cached_gold_hr", 0):,} / hour')
-            t['elixir'].set(f'{stats.elixir_gained:,}', f'{getattr(stats, "_cached_elixir_hr", 0):,} / hour')
-            t['dark'].set(f'{stats.dark_gained:,}', f'{getattr(stats, "_cached_dark_hr", 0):,} / hour')
+            t['gold'].set(f'{stats.gold_gained:,}', tr('{0:,} / hour').format(getattr(stats, "_cached_gold_hr", 0)))
+            t['elixir'].set(f'{stats.elixir_gained:,}', tr('{0:,} / hour').format(getattr(stats, "_cached_elixir_hr", 0)))
+            t['dark'].set(f'{stats.dark_gained:,}', tr('{0:,} / hour').format(getattr(stats, "_cached_dark_hr", 0)))
             t['walls'].set(f'{getattr(stats, "walls_upgraded", 0):,}')
             for n, tile in enumerate(self.star_tiles):
                 tile.set(str(getattr(stats, f'stars_{n}', 0)))
@@ -917,7 +988,7 @@ class MainWindow(QMainWindow):
             return any(k in line for k in ('[BATTLE]', 'ATTACK', '[SEARCH]Loot good', 'High loot', 'TROOPS:'))
         if f == 'errors':
             return any(k in line.lower() for k in ('error', 'fail', 'lost', 'timed out', 'traceback',
-                                                   'warning', 'stuck', 'could not', 'not found'))
+                                                   'warning', 'stuck', 'could not', 'not found', '✗'))
         return True
 
     def _rebuild_log(self):
@@ -945,7 +1016,7 @@ class MainWindow(QMainWindow):
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked if on else Qt.Unchecked)
             if name == self.store.profile:
-                it.setText(f'{name}   (editing)')
+                it.setText(tr('{0}   (editing)').format(name))
             it.setData(Qt.UserRole, name)
             self.profile_list.addItem(it)
         self.profile_list.blockSignals(False)
@@ -954,7 +1025,7 @@ class MainWindow(QMainWindow):
             b.setEnabled(not empty)
         self.btn_global.setEnabled(self.store.profile is not None)
         if empty:
-            it = QListWidgetItem('No accounts yet: turn on "Switch between accounts" and press Start.')
+            it = QListWidgetItem(tr('No accounts yet: turn on "Switch between accounts" and press Start.'))
             it.setFlags(Qt.NoItemFlags)
             self.profile_list.addItem(it)
 
@@ -1003,19 +1074,19 @@ class MainWindow(QMainWindow):
         if not name:
             return
         dlg = QDialog(self)
-        dlg.setWindowTitle(f'Account: {name}')
+        dlg.setWindowTitle(tr('Account: {0}').format(name))
         form = QFormLayout(dlg)
         new_name = QLineEdit(name)
-        new_name.setAccessibleName('Account name')
+        new_name.setAccessibleName(tr('Account name'))
         thr = QDoubleSpinBox()
         thr.setRange(0.5, 1.0)
         thr.setSingleStep(0.01)
         thr.setDecimals(2)
         thr.setValue(float(self.store.cm.load(name).get('PROFILE_MATCH_THRESHOLD', 0.92) or 0.92))
-        thr.setAccessibleName('Match threshold')
-        form.addRow('Name', new_name)
-        form.addRow('Match threshold', thr)
-        hint = QLabel('How closely the account card must match when switching (0.92 is a good default).')
+        thr.setAccessibleName(tr('Match threshold'))
+        form.addRow(tr('Name'), new_name)
+        form.addRow(tr('Match threshold'), thr)
+        hint = QLabel(tr('How closely the account card must match when switching (0.92 is a good default).'))
         hint.setObjectName('Help')
         hint.setWordWrap(True)
         form.addRow(hint)
@@ -1031,7 +1102,7 @@ class MainWindow(QMainWindow):
             from profiles.profile_manager import ProfileManager
             ok, msg, renamed = ProfileManager(None).rename_profile(name, wanted)
             if not ok:
-                QMessageBox.warning(self, 'Rename', msg)
+                QMessageBox.warning(self, tr('Rename'), msg)
                 return
             target = renamed
             if self.store.profile == name:
@@ -1043,9 +1114,9 @@ class MainWindow(QMainWindow):
         self.reload_values()
 
     def _delete_all_profiles(self):
-        if QMessageBox.warning(self, 'Forget all accounts',
-                               'This deletes every learned account and its own settings. Your main settings '
-                               'stay. The accounts are learned again at the next Start.\n\nContinue?',
+        if QMessageBox.warning(self, tr('Forget all accounts'),
+                               tr('This deletes every learned account and its own settings. Your main settings '
+                               'stay. The accounts are learned again at the next Start.\n\nContinue?'),
                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
         import shutil
@@ -1073,7 +1144,7 @@ class MainWindow(QMainWindow):
         if value.isdigit():
             self._changed('EMULATOR_PORT', value)
         elif value:
-            self.emu_result.setText('The port must be a number, e.g. 5555.')
+            self.emu_result.setText(tr('The port must be a number, e.g. 5555.'))
 
     # ---------------------------------------------------------------- Smart page (source/smart/)
     def _smart_init(self):
@@ -1111,15 +1182,15 @@ class MainWindow(QMainWindow):
             self.toggle_pause()
 
     def _smart_tools(self):
-        card = Card('Tools', 'Buttons for the features above.', 'settings', self.scheme)
-        actions = [('Run update check', self._smart_canary), ('Turn goal into settings', self._smart_goal),
-                   ('Open session replay', self._smart_replay), ('Open web dashboard', self._smart_web),
-                   ('Start the farm', self._smart_farm), ('Stop the farm', self._smart_farm_stop),
-                   ('Economy and ledger report', self._smart_economy)]
+        card = Card(tr('Tools'), tr('Buttons for the features above.'), 'settings', self.scheme)
+        actions = [(N_('Run update check'), self._smart_canary), (N_('Turn goal into settings'), self._smart_goal),
+                   (N_('Open session replay'), self._smart_replay), (N_('Open web dashboard'), self._smart_web),
+                   (N_('Start the farm'), self._smart_farm), (N_('Stop the farm'), self._smart_farm_stop),
+                   (N_('Economy and ledger report'), self._smart_economy)]
         for start in (0, 3, 6):
             line = QHBoxLayout()
             for text, fn in actions[start:start + 3]:
-                b = QPushButton('  ' + text)
+                b = QPushButton('  ' + tr(text))
                 b.clicked.connect(fn)
                 line.addWidget(b)
             line.addStretch(1)
@@ -1137,8 +1208,8 @@ class MainWindow(QMainWindow):
 
     def _smart_canary(self):
         if self.worker.isRunning():
-            return self._smart_say('Stop the bot first: the update check uses the game by itself.')
-        self._smart_say('Checking the screens... (about 15 seconds, do not touch the emulator)')
+            return self._smart_say(tr('Stop the bot first: the update check uses the game by itself.'))
+        self._smart_say(tr('Checking the screens... (about 15 seconds, do not touch the emulator)'))
         self.store.apply_emulator()
         cfg = self.store.load()
 
@@ -1158,9 +1229,9 @@ class MainWindow(QMainWindow):
         cfg = self.store.load()
         goal = str(cfg.get('SMART_GOAL', '') or '').strip()
         if self.worker.isRunning():
-            return self._smart_say('Stop the bot first: settings are locked while it runs.')
+            return self._smart_say(tr('Stop the bot first: settings are locked while it runs.'))
         if not goal:
-            return self._smart_say('Type your goal in "Goals in plain words" first.')
+            return self._smart_say(tr('Type your goal in "Goals in plain words" first.'))
 
         def work():
             from smart import goals
@@ -1168,54 +1239,54 @@ class MainWindow(QMainWindow):
 
         def done(result):
             if isinstance(result, Exception):
-                return self._smart_say(f'That failed: {result}')
+                return self._smart_say(tr('That failed: {0}').format(result))
             summary, changes = result
             if changes is None:
                 return self._smart_say(summary)
             if not changes:
-                return self._smart_say(summary or 'No settings need to change for that goal.')
+                return self._smart_say(summary or tr('No settings need to change for that goal.'))
             lines = [f'- {schema.title(k)}: {v}   ({why})' for k, v, why in changes]
             box = QMessageBox(self)
-            box.setWindowTitle('Apply these settings?')
+            box.setWindowTitle(tr('Apply these settings?'))
             box.setText(summary)
             box.setInformativeText('\n'.join(lines))
             box.setStandardButtons(QMessageBox.Apply | QMessageBox.Cancel)
             if box.exec() != QMessageBox.Apply:
-                return self._smart_say('Nothing was changed.')
+                return self._smart_say(tr('Nothing was changed.'))
             for k, v, _why in changes:
                 self.store.set(k, v)
             self.reload_values()
-            self._smart_say(f'{len(changes)} setting(s) changed: ' + ', '.join(schema.title(k) for k, _v, _w in changes))
+            self._smart_say(tr('{0} setting(s) changed: ').format(len(changes)) + ', '.join(schema.title(k) for k, _v, _w in changes))
         self._run_in_thread(work, done)
 
     def _smart_replay(self):
         from smart import events
         page = events.latest_html()
         if not page:
-            return self._smart_say('No replay yet: switch on "Record a session replay" and run the bot.')
+            return self._smart_say(tr('No replay yet: switch on "Record a session replay" and run the bot.'))
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(page)))
-        self._smart_say(f'Opened {page}')
+        self._smart_say(tr('Opened {0}').format(page))
 
     def _smart_web(self):
         from smart import webdash
         cfg = self.store.load()
         if not cfg.get('SMART_WEB_ENABLED'):
-            return self._smart_say('Switch on "Web dashboard" first.')
+            return self._smart_say(tr('Switch on "Web dashboard" first.'))
         address = webdash.restart(cfg)
         if not address:
-            return self._smart_say('The web page could not start; see the Logs page.')
+            return self._smart_say(tr('The web page could not start; see the Logs page.'))
         QDesktopServices.openUrl(QUrl(address))
-        self._smart_say(f'Dashboard: {address}')
+        self._smart_say(tr('Dashboard: {0}').format(address))
 
     def _smart_farm(self):
         from smart import farm
         cfg = self.store.load()
         spec = farm.parse(cfg.get('SMART_FARM_INSTANCES', ''))
         if not spec:
-            return self._smart_say('List the extra emulators first, for example: second=5565, third=5575')
+            return self._smart_say(tr('List the extra emulators first, for example: second=5565, third=5575'))
         results = farm.launch(cfg.get('SMART_FARM_INSTANCES', ''), base_cfg=cfg,
                               headless=bool(cfg.get('SMART_FARM_HEADLESS')))
-        self._smart_say('Farm: ' + '; '.join(f'{n} on port {p}: {"started" if isinstance(r, int) else r}'
+        self._smart_say(tr('Farm: ') + '; '.join(tr('{0} on port {1}: {2}').format(n, p, tr('started') if isinstance(r, int) else r)
                                              for n, p, r in results))
 
     def _smart_economy(self):
@@ -1225,7 +1296,7 @@ class MainWindow(QMainWindow):
     def _smart_farm_stop(self):
         from smart import farm
         farm.stop_all()
-        self._smart_say('Extra bots stopped.')
+        self._smart_say(tr('Extra bots stopped.'))
 
     def _run_in_thread(self, fn, done):
         """Run fn() off the GUI thread; done(result) runs on the GUI thread."""
@@ -1249,7 +1320,7 @@ class MainWindow(QMainWindow):
 
     def _detect_devices(self):
         self.device_list.clear()
-        self.emu_result.setText('Looking for running emulators…')
+        self.emu_result.setText(tr('Looking for running emulators…'))
         self.btn_detect.setEnabled(False)
 
         def find():
@@ -1262,16 +1333,16 @@ class MainWindow(QMainWindow):
         def done(result):
             self.btn_detect.setEnabled(not self.running)
             if isinstance(result, Exception):
-                self.emu_result.setText(f'Could not run adb: {result}')
+                self.emu_result.setText(tr('Could not run adb: {0}').format(result))
                 return
             if not result:
-                self.emu_result.setText('No running emulator found. Start your emulator (with ADB enabled) and try again.')
+                self.emu_result.setText(tr('No running emulator found. Start your emulator (with ADB enabled) and try again.'))
                 return
             for serial, guess in result:
                 it = QListWidgetItem(f'{serial}    {guess}')
                 it.setData(Qt.UserRole, serial)
                 self.device_list.addItem(it)
-            self.emu_result.setText('Double-click an entry to use it.')
+            self.emu_result.setText(tr('Double-click an entry to use it.'))
         self._run_in_thread(find, done)
 
     def _device_chosen(self, item):
@@ -1285,10 +1356,10 @@ class MainWindow(QMainWindow):
         if port:
             self._changed('EMULATOR_PORT', port)
         self.reload_values()
-        self.emu_result.setText(f'Using {serial}. Press "Test connection" to check it.')
+        self.emu_result.setText(tr('Using {0}. Press "Test connection" to check it.').format(serial))
 
     def _test_connection(self):
-        self.emu_result.setText('Testing… (this can take a few seconds)')
+        self.emu_result.setText(tr('Testing… (this can take a few seconds)'))
         self.btn_test.setEnabled(False)
         self.store.apply_emulator()
 
@@ -1301,9 +1372,8 @@ class MainWindow(QMainWindow):
             target = adb.get_target_addr()
             serial = adb._resolve_ready_serial_for_target(target, states)
             if not serial:
-                return f'✗ Nothing answering at {target}. Seen by adb: ' + (
-                    ', '.join(f'{s} ({st})' for s, st in states.items()) or 'nothing') + \
-                    '. Is the emulator running with ADB enabled, and is the port right?'
+                return tr('✗ Nothing answering at {0}. Seen by adb: {1}. Is the emulator running with ADB enabled, and is the port right?').format(
+                    target, ', '.join(f'{s} ({st})' for s, st in states.items()) or tr('nothing'))
             adb._CACHED_TARGET = serial
             size = adb.check_screen_size()
             running = adb.is_app_running('com.supercell.clashofclans')
@@ -1316,21 +1386,21 @@ class MainWindow(QMainWindow):
                     home = None
             installed = 'package:com.supercell.clashofclans' in adb.adb_target(
                 ['shell', 'pm', 'list', 'packages', 'com.supercell.clashofclans'])
-            parts = [f'✓ Connected to {serial}.']
+            parts = [tr('✓ Connected to {0}.').format(serial)]
             if size:
                 w, h = size
                 ok = (max(w, h), min(w, h)) == adb.EXPECTED_SIZE
-                parts.append(f'Screen {w} x {h}: ' + ('✓ correct.' if ok else '✗ needs 1600 x 900. The bot switches it when you press Start, or set it in the emulator (see README).'))
+                parts.append(tr('Screen {0} x {1}: ').format(w, h) + (tr('✓ correct.') if ok else tr('✗ needs 1600 x 900. The bot switches it when you press Start, or set it in the emulator (see README).')))
             dpi = adb.screen_density()
             if dpi:
-                parts.append(f'Density {dpi} DPI: ' + ('✓ correct.' if dpi == adb.EXPECTED_DPI else
-                                                      f'✗ needs {adb.EXPECTED_DPI} DPI. The bot switches it when you press Start, or set it in the emulator (see README).'))
-            parts.append('Clash of Clans: ' + ('✓ installed' + (' and running.' if running else '.')
-                                               if installed else '✗ not installed (see README).'))
+                parts.append(tr('Density {0} DPI: ').format(dpi) + (tr('✓ correct.') if dpi == adb.EXPECTED_DPI else
+                                                      tr('✗ needs {0} DPI. The bot switches it when you press Start, or set it in the emulator (see README).').format(adb.EXPECTED_DPI)))
+            parts.append(tr('Clash of Clans: ') + ((tr('✓ installed and running.') if running else tr('✓ installed.'))
+                                               if installed else tr('✗ not installed (see README).')))
             if home is not None:
-                parts.append('Home village: ' + ('✓ recognised.' if home else
-                                                 '✗ not recognised - go to your village (close any window) '
-                                                 'and test again; if it stays ✗, see README > Updates.'))
+                parts.append(tr('Home village: ') + (tr('✓ recognised.') if home else
+                                                 tr('✗ not recognised - go to your village (close any window) '
+                                                    'and test again; if it stays ✗, see README > Updates.')))
             return ' '.join(parts)
 
         def done(result):
@@ -1347,10 +1417,9 @@ class MainWindow(QMainWindow):
             cal = {}
         sceneries = [k for k in cal if k[0].isdigit() or k.startswith('probe-')]
         if sceneries:
-            self.zoom_info.setText(f'Calibrated for {len(sceneries)} scenery zoom level(s). It recalibrates by '
-                                   'itself when you change scenery.')
+            self.zoom_info.setText(tr('Calibrated for {0} scenery zoom level(s). It recalibrates by itself when you change scenery.').format(len(sceneries)))
         else:
-            self.zoom_info.setText('Not calibrated yet: happens automatically the first time it is needed (~1 min).')
+            self.zoom_info.setText(tr('Not calibrated yet: happens automatically the first time it is needed (~1 min).'))
 
     def _reset_zoom(self):
         try:
@@ -1386,7 +1455,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             if not getattr(self, '_close_pending', False):
                 self._close_pending = True
-                self.hero_status.setText('Stopping the bot, then closing…')
+                self.hero_status.setText(tr('Stopping the bot, then closing…'))
                 self.worker.finished.connect(self.close)
                 self.stop_bot()
             return

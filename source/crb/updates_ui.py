@@ -14,6 +14,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
                                QPushButton, QTextBrowser, QVBoxLayout)
 
+from crb.i18n import N_, tr
 from crb.widgets import Card, SettingRow, ToggleSwitch
 from updates import client
 
@@ -74,7 +75,7 @@ class UpdateController(QObject):
         if not self.enabled or self.checking:
             return
         self.checking = True
-        self._say('Looking for a new version…')
+        self._say(tr('Looking for a new version…'))
 
         def work():
             try:
@@ -91,9 +92,9 @@ class UpdateController(QObject):
         self.checking = False
         client.save_prefs(last_check=time.time())
         if kind == 'error':
-            self._say(f'Could not look for a new version: {data}')
+            self._say(tr('Could not look for a new version: {0}').format(data))
             if manual:
-                QMessageBox.warning(self.w, 'Updates', f'Could not look for a new version.\n\n{data}')
+                QMessageBox.warning(self.w, tr('Updates'), tr('Could not look for a new version.\n\n{0}').format(data))
             return
         self.info = data
         prefs = client.load_prefs()
@@ -101,17 +102,17 @@ class UpdateController(QObject):
         version, current = data['version'], client.current_version()
         self.refresh()
         if self.status == 'current':
-            self._say(f'You have the newest version ({current}).')
+            self._say(tr('You have the newest version ({0}).').format(current))
             if manual:
-                QMessageBox.information(self.w, 'Updates', f'You have the newest version, {current}.')
+                QMessageBox.information(self.w, tr('Updates'), tr('You have the newest version, {0}.').format(current))
             return
         if self.status == 'skipped':
-            self._say(f'Version {version} is out (you chose to skip it).')
+            self._say(tr('Version {0} is out (you chose to skip it).').format(version))
             return
         if self.status == 'bad':
-            self._say(f'Version {version} is out, but it did not start on this computer: Check now offers it again.')
+            self._say(tr('Version {0} is out, but it did not start on this computer: Check now offers it again.').format(version))
             return
-        self._say(f'Version {version} is out.')
+        self._say(tr('Version {0} is out.').format(version))
         if self.status == 'available' and prefs.get('auto') and not manual:
             self._auto_install()
         elif manual or self.shown_for != version:
@@ -128,28 +129,28 @@ class UpdateController(QObject):
         v, cur = info['version'], client.current_version()
         d = QDialog(self.w)
         d.setObjectName('UpdateDialog')
-        d.setWindowTitle('Update available')
+        d.setWindowTitle(tr('Update available'))
         d.setWindowModality(Qt.WindowModal)
         d.setMinimumWidth(560)
         lay = QVBoxLayout(d)
         lay.setSpacing(10)
-        title = QLabel(f'Clash Rekt Bot {v} is out')
+        title = QLabel(tr('Clash Rekt Bot {0} is out').format(v))
         title.setObjectName('CardTitle')
         lay.addWidget(title)
         if status == 'available':
-            text = (f'You have {cur}. Update now closes the app, installs {v} and opens it again, usually in '
-                    f'under a minute. Settings, accounts, logs and your own attack scripts are kept, and if {v} '
-                    f'does not start, {cur} comes back by itself.')
+            text = tr('You have {0}. Update now closes the app, installs {1} and opens it again, usually in '
+                      'under a minute. Settings, accounts, logs and your own attack scripts are kept, and if {1} '
+                      'does not start, {0} comes back by itself.').format(cur, v)
             if self.w.worker.isRunning():
-                text += ' The bot is running: it is stopped first and started again after the update.'
+                text += ' ' + tr('The bot is running: it is stopped first and started again after the update.')
         elif status == 'notify-only':
-            text = (f'You have {cur}. This release cannot be installed from inside the app: download the '
-                    'installer for your system from the release page.')
+            text = tr('You have {0}. This release cannot be installed from inside the app: download the '
+                      'installer for your system from the release page.').format(cur)
         elif status == 'needs-installer':
-            text = (f'You have {cur}, which is too old to update itself to {v}. Install {v} once with the '
-                    'installer from the release page; after that, updates install from inside the app.')
+            text = tr('You have {0}, which is too old to update itself to {1}. Install {1} once with the '
+                      'installer from the release page; after that, updates install from inside the app.').format(cur, v)
         else:
-            text = f'You have {cur}. This copy is a git checkout: update it with "git pull".'
+            text = tr('You have {0}. This copy is a git checkout: update it with "git pull".').format(cur)
         sub = QLabel(text)
         sub.setObjectName('Help')
         sub.setWordWrap(True)
@@ -157,13 +158,14 @@ class UpdateController(QObject):
         notes = QTextBrowser()
         notes.setObjectName('UpdateNotes')
         notes.setOpenExternalLinks(True)
-        notes.setMarkdown(info.get('notes') or '_No release notes._')
+        notes.setMarkdown(info.get('notes') or tr('_No release notes._'))
         notes.setMinimumHeight(200)
         lay.addWidget(notes, 1)
         row = QHBoxLayout()
         row.addStretch(1)
 
         def button(text, name, slot, primary=False):
+            text = tr(text)
             b = QPushButton(text)
             b.setObjectName('Primary' if primary else '')
             b.setProperty('role', name)
@@ -179,19 +181,19 @@ class UpdateController(QObject):
             client.save_prefs(skip=v)
             self.status = 'skipped'
             self.refresh()
-            self._say(f'Version {v} skipped: it is not offered again by itself.')
+            self._say(tr('Version {0} skipped: it is not offered again by itself.').format(v))
             d.reject()
 
         if status == 'available':
-            button('Skip this version', 'skip', skip)
-            button('Later', 'later', later)
-            now = button('Update now', 'now', lambda: (d.accept(), self.update_now()), primary=True)
+            button(N_('Skip this version'), 'skip', skip)
+            button(N_('Later'), 'later', later)
+            now = button(N_('Update now'), 'now', lambda: (d.accept(), self.update_now()), primary=True)
             now.setDefault(True)
         else:
             if status != 'git':
-                button('Skip this version', 'skip', skip)
-            button('Later', 'later', later)
-            button('Open the release page', 'download',
+                button(N_('Skip this version'), 'skip', skip)
+            button(N_('Later'), 'later', later)
+            button(N_('Open the release page'), 'download',
                    lambda: (QDesktopServices.openUrl(QUrl(info['page'])), d.accept()), primary=True)
         lay.addLayout(row)
         self.dialog = d
@@ -203,13 +205,13 @@ class UpdateController(QObject):
             return
         if self.w.worker.isRunning():
             answer = QMessageBox.question(
-                self.w, 'Update', 'The bot is running. Stop it, install the update, and start it again '
-                'afterwards?', QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+                self.w, tr('Update'), tr('The bot is running. Stop it, install the update, and start it again '
+                'afterwards?'), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
             if answer != QMessageBox.Yes:
                 return
             self.bot_was_running = True
             self.after_stop = self._download_then_install
-            self._say('Stopping the bot for the update…')
+            self._say(tr('Stopping the bot for the update…'))
             self.w.stop_bot()
             return
         self.bot_was_running = False
@@ -231,9 +233,9 @@ class UpdateController(QObject):
         self.quiet = quiet
         self.cancel = threading.Event()
         if not quiet:
-            dlg = QProgressDialog('Downloading the update…', 'Cancel', 0, 1000, self.w)
+            dlg = QProgressDialog(tr('Downloading the update…'), tr('Cancel'), 0, 1000, self.w)
             dlg.setObjectName('UpdateProgress')
-            dlg.setWindowTitle('Updating Clash Rekt Bot')
+            dlg.setWindowTitle(tr('Updating Clash Rekt Bot'))
             dlg.setWindowModality(Qt.WindowModal)
             dlg.setMinimumDuration(0)
             dlg.setAutoClose(False)
@@ -241,7 +243,7 @@ class UpdateController(QObject):
             dlg.canceled.connect(self.cancel.set)
             dlg.show()
             self.progress_dialog = dlg
-        self._say(f'Downloading version {info["version"]}…')
+        self._say(tr('Downloading version {0}…').format(info["version"]))
 
         def work():
             try:
@@ -261,14 +263,14 @@ class UpdateController(QObject):
             return
         done, total = payload
         if done == 'checking':
-            dlg.setLabelText('Checking the update…')
+            dlg.setLabelText(tr('Checking the update…'))
             dlg.setValue(1000)
             return
         if total:
             dlg.setValue(min(999, int(done * 1000 / total)))
-            dlg.setLabelText(f'Downloading the update… {done / 1e6:.1f} of {total / 1e6:.1f} MB')
+            dlg.setLabelText(tr('Downloading the update… {0:.1f} of {1:.1f} MB').format(done / 1e6, total / 1e6))
         else:
-            dlg.setLabelText(f'Downloading the update… {done / 1e6:.1f} MB')
+            dlg.setLabelText(tr('Downloading the update… {0:.1f} MB').format(done / 1e6))
 
     def _on_staged(self, payload):
         kind, data = payload
@@ -277,13 +279,12 @@ class UpdateController(QObject):
         if dlg is not None:
             dlg.close()
         if kind == 'cancelled':
-            self._say('Update cancelled.')
+            self._say(tr('Update cancelled.'))
             return
         if kind == 'error':
-            self._say(f'The update could not be downloaded: {data}')
+            self._say(tr('The update could not be downloaded: {0}').format(data))
             if not self.quiet:
-                QMessageBox.warning(self.w, 'Update', f'The update could not be downloaded.\n\n{data}\n\n'
-                                    'Try again later, or download the installer from the release page.')
+                QMessageBox.warning(self.w, tr('Update'), tr('The update could not be downloaded.\n\n{0}\n\nTry again later, or download the installer from the release page.').format(data))
             return
         self.staging, self.staging_version = data, self.info['version']
         self.refresh()
@@ -300,18 +301,18 @@ class UpdateController(QObject):
         try:
             client.request_update(self.staging, version, self.bot_was_running)
         except client.UpdateError as exc:
-            QMessageBox.warning(self.w, 'Update', f'The update could not be started.\n\n{exc}')
+            QMessageBox.warning(self.w, tr('Update'), tr('The update could not be started.\n\n{0}').format(exc))
             return
-        self._say(f'Installing version {version}: the app closes and opens again by itself.')
-        self._closing_note(f'Installing Clash Rekt Bot {version}…')
+        self._say(tr('Installing version {0}: the app closes and opens again by itself.').format(version))
+        self._closing_note(tr('Installing Clash Rekt Bot {0}…').format(version))
 
     def _closing_note(self, text):
         box = QMessageBox(self.w)
         box.setObjectName('UpdateClosing')
-        box.setWindowTitle('Updating')
+        box.setWindowTitle(tr('Updating'))
         box.setIcon(QMessageBox.Information)
         box.setText(text)
-        box.setInformativeText('The app closes now and opens again by itself in a moment.')
+        box.setInformativeText(tr('The app closes now and opens again by itself in a moment.'))
         box.setStandardButtons(QMessageBox.NoButton)
         box.open()
         self.closing_box = box
@@ -332,28 +333,27 @@ class UpdateController(QObject):
     def _auto_install(self):
         if self.busy:
             return
-        self._say(f'Version {self.info["version"]} is out: downloading it in the background…')
+        self._say(tr('Version {0} is out: downloading it in the background…').format(self.info["version"]))
         self._download_then_install(quiet=True)
 
     def _offer_countdown(self):
         if self.w.worker.isRunning():
             self.after_stop = self._offer_countdown
-            self._say(f'Version {self.staging_version} is ready: it installs when the bot stops.')
+            self._say(tr('Version {0} is ready: it installs when the bot stops.').format(self.staging_version))
             self.refresh()
             return
         v = self.staging_version
         box = QMessageBox(self.w)
         box.setObjectName('UpdateCountdown')
-        box.setWindowTitle('Update ready')
+        box.setWindowTitle(tr('Update ready'))
         box.setIcon(QMessageBox.Information)
-        now_btn = box.addButton('Install now', QMessageBox.AcceptRole)
-        box.addButton('Not now', QMessageBox.RejectRole)
+        now_btn = box.addButton(tr('Install now'), QMessageBox.AcceptRole)
+        box.addButton(tr('Not now'), QMessageBox.RejectRole)
         state = {'left': COUNTDOWN_SECONDS, 'choice': None}
 
         def tick():
-            box.setText(f'Clash Rekt Bot {v} is ready.')
-            box.setInformativeText(f'It installs in {state["left"]} s: the app closes and opens again by itself. '
-                                   'Settings, accounts and logs are kept.')
+            box.setText(tr('Clash Rekt Bot {0} is ready.').format(v))
+            box.setInformativeText(tr('It installs in {0} s: the app closes and opens again by itself. Settings, accounts and logs are kept.').format(state["left"]))
             if state['left'] <= 0:
                 state['choice'] = 'now'
                 timer.stop()
@@ -370,7 +370,7 @@ class UpdateController(QObject):
                 self._install()
             else:
                 self.after_stop = self._offer_countdown
-                self._say(f'Version {v} is ready: it is offered again when the bot stops or the app starts.')
+                self._say(tr('Version {0} is ready: it is offered again when the bot stops or the app starts.').format(v))
 
         timer = QTimer(box)
         timer.timeout.connect(tick)
@@ -385,9 +385,8 @@ class UpdateController(QObject):
         previous = client.undo_available()
         if not previous:
             return
-        answer = QMessageBox.question(self.w, 'Go back to the previous version',
-                                      f'Go back to version {previous}? The app closes and opens again by '
-                                      'itself. Settings and logs are kept.', QMessageBox.Yes | QMessageBox.No,
+        answer = QMessageBox.question(self.w, tr('Go back to the previous version'),
+                                      tr('Go back to version {0}? The app closes and opens again by itself. Settings and logs are kept.').format(previous), QMessageBox.Yes | QMessageBox.No,
                                       QMessageBox.No)
         if answer != QMessageBox.Yes:
             return
@@ -397,9 +396,9 @@ class UpdateController(QObject):
             try:
                 client.request_undo(running)
             except client.UpdateError as exc:
-                QMessageBox.warning(self.w, 'Go back', f'Could not go back.\n\n{exc}')
+                QMessageBox.warning(self.w, tr('Go back'), tr('Could not go back.\n\n{0}').format(exc))
                 return
-            self._closing_note(f'Going back to Clash Rekt Bot {previous}…')
+            self._closing_note(tr('Going back to Clash Rekt Bot {0}…').format(previous))
 
         if running:
             self.after_stop = go
@@ -418,28 +417,28 @@ class UpdateController(QObject):
         box.setObjectName('UpdateResult')
         if result.get('ok'):
             box.setIcon(QMessageBox.Information)
-            box.setWindowTitle('Updated')
+            box.setWindowTitle(tr('Updated'))
             if result.get('op') == 'rollback':
-                box.setText(f"Clash Rekt Bot is back on version {result.get('to')}.")
+                box.setText(tr('Clash Rekt Bot is back on version {0}.').format(result.get('to')))
             else:
-                box.setText(f"Clash Rekt Bot was updated to version {result.get('to')}.")
+                box.setText(tr('Clash Rekt Bot was updated to version {0}.').format(result.get('to')))
                 page = f"https://github.com/{client.engine.REPO}/releases/tag/v{result.get('to')}"
-                notes = box.addButton("What's new", QMessageBox.HelpRole)
+                notes = box.addButton(tr("What's new"), QMessageBox.HelpRole)
                 notes.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(page)))
             box.addButton(QMessageBox.Ok)
             self._say(result.get('message') or '')
         else:
             box.setIcon(QMessageBox.Warning)
-            box.setWindowTitle('Update did not work')
-            box.setText(result.get('message') or 'The update did not work.')
-            box.setInformativeText('Details are in .crb/updates/updater.log in the app folder.')
+            box.setWindowTitle(tr('Update did not work'))
+            box.setText(result.get('message') or tr('The update did not work.'))
+            box.setInformativeText(tr('Details are in .crb/updates/updater.log in the app folder.'))
             box.addButton(QMessageBox.Ok)
             self._say(result.get('message') or '')
         box.open()
 
     # ================================================================== the Updates card
     def build_card(self, scheme):
-        card = Card('Updates', 'New versions come from the Releases page on GitHub.', 'download', scheme)
+        card = Card(tr('Updates'), tr('New versions come from the Releases page on GitHub.'), 'download', scheme)
         self.version_label = QLabel('')
         self.version_label.setObjectName('Help')
         self.version_label.setWordWrap(True)
@@ -448,22 +447,20 @@ class UpdateController(QObject):
         self.check_switch = ToggleSwitch(scheme)
         self.check_switch.setChecked(bool(prefs.get('check', True)))
         self.check_switch.toggled.connect(self._set_check)
-        card.add(SettingRow('Look for new versions', 'When the app starts and every 6 hours. Only the release '
-                            'information is downloaded from GitHub; nothing about you is sent.',
+        card.add(SettingRow(tr('Look for new versions'), tr('When the app starts and every 6 hours. Only the release '
+                            'information is downloaded from GitHub; nothing about you is sent.'),
                             self.check_switch))
         card.add_divider()
         self.auto_switch = ToggleSwitch(scheme)
         self.auto_switch.setChecked(bool(prefs.get('auto', False)))
         self.auto_switch.toggled.connect(lambda on: client.save_prefs(auto=bool(on)))
-        card.add(SettingRow('Install updates by themselves', 'Downloads a new version in the background and '
-                            f'installs it after a {COUNTDOWN_SECONDS}-second notice. Never while the bot is '
-                            'running: then it waits until the bot stops.', self.auto_switch))
+        card.add(SettingRow(tr('Install updates by themselves'), tr('Downloads a new version in the background and installs it after a {0}-second notice. Never while the bot is running: then it waits until the bot stops.').format(COUNTDOWN_SECONDS), self.auto_switch))
         card.add_divider()
         row = QHBoxLayout()
-        check_btn = QPushButton('  Check now')
+        check_btn = QPushButton(tr('  Check now'))
         check_btn.clicked.connect(lambda: self.check(manual=True))
         row.addWidget(check_btn)
-        self.notes_btn = QPushButton("  What's new")
+        self.notes_btn = QPushButton(tr("  What's new"))
         self.notes_btn.clicked.connect(self._open_page)
         row.addWidget(self.notes_btn)
         self.undo_btn = QPushButton('')
@@ -479,7 +476,7 @@ class UpdateController(QObject):
         if not self.enabled:
             for w in (self.check_switch, self.auto_switch, check_btn, self.notes_btn, self.undo_btn):
                 w.setEnabled(False)
-            self.card_status.setText('This is an extra bot started by the main app: the main app handles updates.')
+            self.card_status.setText(tr('This is an extra bot started by the main app: the main app handles updates.'))
         self.refresh()
         return card
 
@@ -490,7 +487,7 @@ class UpdateController(QObject):
             self.check(manual=False)
         else:
             self.timer.stop()
-            self._say('Not looking for new versions.')
+            self._say(tr('Not looking for new versions.'))
 
     def _open_page(self):
         page = (self.info or {}).get('page') or client.RELEASES_PAGE
@@ -499,21 +496,21 @@ class UpdateController(QObject):
     def refresh(self):
         current = client.current_version()
         if self.version_label is not None:
-            text = f'This is version {current}.'
+            text = tr('This is version {0}.').format(current)
             if client.is_git_checkout():
-                text += ' This copy is a git checkout: update it with "git pull".'
+                text += ' ' + tr('This copy is a git checkout: update it with "git pull".')
             self.version_label.setText(text)
         badge = getattr(self.w, 'update_badge', None)
         version = (self.info or {}).get('version', '')
         if badge is not None:
             show = self.status in SHOWN
             ready = self.staging is not None and self.staging_version == version
-            badge.setText(f'  Update ready: {version}' if ready else f'  Update to {version}')
-            badge.setToolTip(f'Clash Rekt Bot {version} is out: click for details')
+            badge.setText(tr('  Update ready: {0}').format(version) if ready else tr('  Update to {0}').format(version))
+            badge.setToolTip(tr('Clash Rekt Bot {0} is out: click for details').format(version))
             badge.setVisible(bool(show))
         if self.undo_btn is not None:
             previous = client.undo_available()
-            self.undo_btn.setText(f'  Go back to {previous}')
+            self.undo_btn.setText(tr('  Go back to {0}').format(previous))
             self.undo_btn.setVisible(bool(previous))
 
     def _say(self, text):

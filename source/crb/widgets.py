@@ -10,6 +10,10 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame,
                                QVBoxLayout, QWidget)
 
 from crb import icons, theme
+from crb import i18n
+from crb.i18n import N_, tr
+
+STATES = [N_('Running'), N_('Paused'), N_('Stopped'), N_('Idle'), N_('Error'), N_('Starting'), N_('Stopping')]
 
 _REDUCE_MOTION = {'on': False}
 
@@ -122,8 +126,8 @@ class Stepper(QWidget):
         self.box.editingFinished.connect(self._typed)
         self.minus.clicked.connect(lambda: self._step_by(-1))
         self.plus.clicked.connect(lambda: self._step_by(1))
-        self.minus.setAccessibleName('Decrease')
-        self.plus.setAccessibleName('Increase')
+        self.minus.setAccessibleName(tr('Decrease'))
+        self.plus.setAccessibleName(tr('Increase'))
         lay.addWidget(self.minus)
         lay.addWidget(self.box)
         lay.addWidget(self.plus)
@@ -198,7 +202,7 @@ class Segmented(QWidget):
         self.group.setExclusive(True)
         self._values = []
         for i, (value, label) in enumerate(choices):
-            b = QPushButton(label)
+            b = QPushButton(tr(label))
             b.setObjectName('Segment')
             b.setCheckable(True)
             self.group.addButton(b, i)
@@ -218,8 +222,9 @@ class Segmented(QWidget):
 class Choice(QComboBox):
     valueChanged = Signal(object)
 
-    def __init__(self, choices, parent=None):
+    def __init__(self, choices, parent=None, translate=True):
         super().__init__(parent)
+        self._translate = translate          # off for names (accounts, attack scripts)
         self.set_choices(choices)
         self.setMinimumWidth(220)
         self.currentIndexChanged.connect(lambda _i: self.valueChanged.emit(self.value()))
@@ -229,7 +234,7 @@ class Choice(QComboBox):
         self.blockSignals(True)
         self.clear()
         for value, label in choices:
-            self.addItem(label, value)
+            self.addItem(tr(label) if self._translate else label, value)
         if cur is not None:
             self.setValue(cur)
         self.blockSignals(False)
@@ -329,7 +334,7 @@ class SettingRow(QWidget):
         self.control.setEnabled(ok)
         self.title.setEnabled(ok)
         base = self.control.accessibleDescription()
-        self.help.setText(base if ok else (f'{base}  (Needs: {reason})' if reason else base))
+        self.help.setText(base if ok else (tr('{0}  (Needs: {1})').format(base, reason) if reason else base))
 
 
 class StatTile(QFrame):
@@ -343,7 +348,7 @@ class StatTile(QFrame):
         ic = QLabel()
         ic.setPixmap(icons.pixmap(icon_name, color, 18))
         top.addWidget(ic)
-        lab = QLabel(label)
+        lab = QLabel(i18n.upper(label))      # upper case here: CSS uppercase gets Turkish i wrong
         lab.setObjectName('StatLabel')
         top.addWidget(lab)
         top.addStretch(1)
@@ -368,17 +373,19 @@ class StatusPill(QLabel):
     def __init__(self, scheme='night', parent=None):
         super().__init__(parent)
         self._scheme = scheme
+        self._state = 'Idle'
         self.set_state('Idle')
 
     def set_scheme(self, scheme):
         self._scheme = scheme
-        self.set_state(self.text().strip('● '))
+        self.set_state(self._state)
 
     def set_state(self, state):
+        self._state = state
         c = theme.colors(self._scheme)
         color = {'Running': c['success'], 'Paused': c['warning'], 'Stopped': c['muted'],
                  'Idle': c['muted'], 'Error': c['danger'], 'Starting': c['info']}.get(state, c['info'])
-        self.setText(f'● {state}')
-        self.setAccessibleName(f'Bot status: {state}')
+        self.setText(f'● {tr(state)}')
+        self.setAccessibleName(tr('Bot status: {0}').format(tr(state)))
         self.setStyleSheet(f'QLabel {{ color: {color}; border: 1px solid {color}; border-radius: 12px;'
                            f' padding: 4px 12px; font-weight: 700; }}')

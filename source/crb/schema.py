@@ -2,6 +2,7 @@
 #
 # Pages -> cards -> setting keys. Titles here are short, plain-language versions; the catalogue's
 # help text is shown under each title. Keys, kinds, ranges and scopes come from settings_catalog.
+from crb.i18n import tr
 from crb.settings_catalog import SETTINGS, STRATEGY_HELP, STRATEGY_CHOICES
 
 BY_KEY = {s['key']: s for s in SETTINGS}
@@ -182,11 +183,11 @@ GLOBAL_KEYS = {s['key'] for s in SETTINGS if s['scope'] == 'global'} | {'SWITCH_
 
 
 def title(key):
-    return TITLES.get(key, BY_KEY[key]['label'])
+    return tr(TITLES.get(key, BY_KEY[key]['label']))
 
 
 def help_text(key):
-    return BY_KEY[key]['help']
+    return tr(BY_KEY[key]['help'])
 
 
 def depends_ok(dep, cfg):
@@ -208,16 +209,16 @@ def depends_text(dep):
     if dep is None:
         return ''
     if isinstance(dep, dict):
-        return ' or '.join(depends_text(d) for d in dep.get('any', []))
+        return tr(' or ').join(depends_text(d) for d in dep.get('any', []))
     if isinstance(dep, list):
         return ', '.join(depends_text(d) for d in dep)
     if isinstance(dep, tuple):
         k, v = dep
         if k == 'SELECTED_ATTACK_STRATEGY' or k == 'WAR_ATTACK_STRATEGY':
             label = dict(STRATEGY_CHOICES).get(v, v)
-            return f'"{title(k)}" = {label}'
-        return f'"{title(k)}" {"on" if v else "off"}' if isinstance(v, bool) else f'"{title(k)}" = {v}'
-    return f'"{title(dep)}" on'
+            return f'"{title(k)}" = {tr(label)}'
+        return f'"{title(k)}" {tr("on") if v else tr("off")}' if isinstance(v, bool) else f'"{title(k)}" = {v}'
+    return f'"{title(dep)}" {tr("on")}'
 
 
 __all__ = ['PAGES', 'BY_KEY', 'ACCOUNT_KEYS', 'QUICK_KEYS', 'GLOBAL_KEYS', 'STRATEGY_HELP', 'title',
