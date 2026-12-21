@@ -72,6 +72,9 @@ class ToggleSwitch(QAbstractButton):
         c = theme.colors(self._scheme)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if self.layoutDirection() == Qt.RightToLeft:         # right-to-left languages: "on" is on the left
+            p.translate(self.width(), 0)
+            p.scale(-1, 1)
         w, h = 46, 26
         x, y = 3, (self.height() - h) / 2
         track = QColor(c['primary'] if self.isChecked() else c['track_off'])

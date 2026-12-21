@@ -11,8 +11,8 @@ import sys
 import threading
 
 from PySide6.QtCore import QObject, QTimer, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDoubleSpinBox,
+from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
                                QPushButton, QScrollArea, QSlider, QStackedWidget, QVBoxLayout, QWidget)
@@ -92,6 +92,9 @@ class MainWindow(QMainWindow):
         self.store = SettingsStore()
         self.prefs = self.store.ui_prefs()
         i18n.set_language(self.prefs.get('language', 'en'))   # before any text is built
+        theme.use_language_fonts(i18n.language())
+        if i18n.is_rtl():
+            QApplication.instance().setLayoutDirection(Qt.RightToLeft)
         self.scheme = self.prefs.get('scheme', 'night')
         self.scale = float(self.prefs.get('text_scale', 1.0))
         set_reduce_motion(self.prefs.get('reduce_motion', False))
@@ -257,6 +260,7 @@ class MainWindow(QMainWindow):
         self.btn_start.clicked.connect(self.start_bot)
         lay.addWidget(self.btn_start)
         row = QHBoxLayout()
+        self.control_row = row               # side by side, or stacked for long words (_fit_control_row)
         self.btn_pause = QPushButton(tr('  Pause'))
         self.btn_pause.setToolTip(tr('Pause / resume (F6)'))
         self.btn_pause.clicked.connect(self.toggle_pause)
@@ -264,6 +268,8 @@ class MainWindow(QMainWindow):
         self.btn_stop.setObjectName('Danger')
         self.btn_stop.setToolTip(tr('Stop the bot (F7)'))
         self.btn_stop.clicked.connect(self.stop_bot)
+        for b in (self.btn_pause, self.btn_stop):
+            b.setStyleSheet('QPushButton { padding-left: 6px; padding-right: 6px; }')   # room for longer words
         row.addWidget(self.btn_pause)
         row.addWidget(self.btn_stop)
         lay.addLayout(row)
@@ -644,7 +650,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         theme.apply_palette(app, self.scheme)
         app.setFont(theme.base_font(self.scale))
-        app.setStyleSheet(theme.stylesheet(self.scheme, self.scale))
+        app.setStyleSheet(theme.stylesheet(self.scheme, self.scale, rtl=i18n.is_rtl()))
         self.sidebar.setFixedWidth(int(250 * max(1.0, self.scale)))     # room for bigger text
         c = theme.colors(self.scheme)
         self.wordmark.setText(f'<span style="color:{c["text"]}">CLASH</span> <span style="color:{c["primary"]}">REKT</span>'
@@ -662,6 +668,17 @@ class MainWindow(QMainWindow):
         self.side_status.set_scheme(self.scheme)
         self.hero_start.setStyleSheet(f'QPushButton {{ font-size: {14 * self.scale:.0f}pt; font-weight: 800;'
                                       f' border-radius: 14px; }}')
+        self._fit_control_row()
+
+    def _fit_control_row(self):
+        """Pause and Stop side by side, or one above the other when a word does not fit (Russian, German...)."""
+        f = QFont(theme.ui_family())
+        f.setPointSizeF(10.5 * self.scale)
+        f.setWeight(QFont.DemiBold)
+        widest = max(QFontMetrics(f).horizontalAdvance(tr(t)) for t in ('Pause', 'Resume', 'Stop'))
+        room = (self.sidebar.width() - 32 - 6) / 2            # sidebar margins, gap between the buttons
+        need = widest + 44 * self.scale                       # icon, spaces, padding, border
+        self.control_row.setDirection(QBoxLayout.TopToBottom if need > room else QBoxLayout.LeftToRight)
 
     def _set_scheme(self, scheme):
         self.scheme = scheme
@@ -689,8 +706,8 @@ class MainWindow(QMainWindow):
         self.store.save_ui_prefs(language=code)
         changed = code != i18n.language()
         names = dict(i18n.LANGS)
-        # Said in the chosen language when there is one, so the user can read it.
-        note = {'tr': 'Dil, uygulama yeniden başlatıldığında değişir.'}.get(code, 'The language changes when the app restarts.')
+        # Said in the chosen language, so the user can read it.
+        note = i18n.peek(code, N_('The language changes when the app restarts.'))
         self.lang_note.setText(f'{names.get(code, code)}: {note}' if changed else '')
         self.lang_note.setVisible(changed)
         self.lang_restart.setVisible(changed)

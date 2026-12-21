@@ -171,12 +171,12 @@ The idea: **50% damage gives 1 star, and the star unlocks the attack's star bonu
 | **Accounts** | Several Supercell ID accounts: order, on/off, per-account settings. |
 | **Emulator** | Pick your emulator, find it, test the connection, and the scenery zoom calibration. |
 | **Logs** | Everything the bot does, live, with filters and search. |
-| **Appearance & Help** | Colour scheme (Rekt Night, Rekt Day, **High Contrast**), text size, reduce motion and the app's **language** (English or Turkish). |
+| **Appearance & Help** | Colour scheme (Rekt Night, Rekt Day, **High Contrast**), text size, reduce motion and the app's **language** (14 languages). |
 | **Smart** | Optional extras: self-healing after game updates, spend-aware targeting, upgrade planner, plain-word goals, Telegram remote, Discord messages, session replay, web dashboard and multi-emulator farm. |
 
 Settings are locked while the bot runs. Stop it to change them.
 
-**Language:** the app can be shown in English or Turkish (**Appearance & Help → Language**, then **Restart now**). Only the app is translated: Clash of Clans itself must stay in English, because the bot reads the game's English buttons, and the log stays in English. To add a language, copy `source/crb/lang/tr.json` to `<code>.json`, translate the values and add the language to `LANGS` in `source/crb/i18n.py`; `python tools/i18n_strings.py check <code>` finds missing texts.
+**Language:** the app can be shown in English, Arabic, Chinese (Simplified), French, German, Indonesian, Italian, Japanese, Korean, Portuguese (Brazil), Russian, Spanish, Turkish or Vietnamese (**Appearance & Help → Language**, then **Restart now**). Arabic shows the window right to left. The translations were made with care but not by native speakers of every language: corrections are welcome as a pull request to `source/crb/lang/<code>.json`. Only the app is translated: Clash of Clans itself must stay in English, because the bot reads the game's English buttons, and the log stays in English. To add a language, copy `source/crb/lang/tr.json` to `<code>.json`, translate the values and add the language to `LANGS` in `source/crb/i18n.py`; `python tools/i18n_strings.py check <code>` finds missing texts.
 
 ### Screenshots
 

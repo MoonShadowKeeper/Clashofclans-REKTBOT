@@ -71,6 +71,32 @@ def load_fonts(assets_dir):
                 _FONTS['ui'] = fams[0]
 
 
+# NEW (21 Dec): the bundled fonts have Latin letters only. For other scripts Qt picks some system font,
+# and the first one it tries can lack characters (boxes seen in Japanese and Chinese): name the right
+# ones per language, the first that exists on this computer wins.
+_SCRIPT_FONTS = {
+    'ja': ['Yu Gothic UI', 'Yu Gothic', 'Meiryo UI', 'Meiryo', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+           'Noto Sans CJK JP', 'Noto Sans JP'],
+    'zh': ['Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC',
+           'Noto Sans SC', 'WenQuanYi Micro Hei'],
+    'ko': ['Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Noto Sans KR'],
+    'ar': ['Segoe UI', 'Tahoma', 'Geeza Pro', 'Noto Sans Arabic', 'Noto Naskh Arabic'],
+}
+
+
+def use_language_fonts(lang):
+    """Fallback fonts for the language's script (call after load_fonts, before the window is styled)."""
+    if lang not in _SCRIPT_FONTS:          # Latin and Cyrillic: the system's own fallback is fine
+        return []
+    wanted = _SCRIPT_FONTS[lang]
+    available = set(QFontDatabase.families())
+    fams = [f for f in wanted if f in available]
+    if fams:
+        # the UI font only: on the display font the taller fallback lines clipped the wordmark (Arabic)
+        QFont.insertSubstitutions(ui_family(), fams)
+    return fams
+
+
 def display_family():
     return _FONTS['display']
 
@@ -117,7 +143,7 @@ def base_font(scale=1.0):
     return f
 
 
-def stylesheet(scheme, scale=1.0):
+def stylesheet(scheme, scale=1.0, rtl=False):
     c = colors(scheme)
     focus_w = 3 if scheme == 'contrast' else 2
     pt = lambda v: f'{v * scale:.1f}pt'          # noqa: E731
@@ -163,7 +189,7 @@ QPushButton#Nav {{
     background: transparent; font-size: {pt(11)}; font-weight: 600; color: {c['muted']};
 }}
 QPushButton#Nav:hover {{ background: {c['surface2']}; color: {c['text']}; }}
-QPushButton#Nav:checked {{ background: {c['surface3']}; color: {c['text']}; border-left: 4px solid {c['primary']}; }}
+QPushButton#Nav:checked {{ background: {c['surface3']}; color: {c['text']}; border-{'right' if rtl else 'left'}: 4px solid {c['primary']}; }}
 QPushButton#Nav:focus {{ border: {focus_w}px solid {c['focus']}; }}
 
 QPushButton#Segment {{ border-radius: 9px; padding: 7px 12px; background: {c['surface2']}; color: {c['muted']}; }}

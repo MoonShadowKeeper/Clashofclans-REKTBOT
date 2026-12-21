@@ -1,4 +1,5 @@
-# crb/i18n.py - the app's own text in other languages (NEW, 21 Dec; asked for on the forum: Turkish).
+# crb/i18n.py - the app's own text in other languages (NEW, 21 Dec; asked for on the forum: Turkish,
+# then the other major languages of Clash of Clans players).
 #
 # Only the app is translated: pages, settings, buttons, messages. The bot's log stays in English, and
 # Clash of Clans itself must stay in English, because the bot reads English text on the game's buttons.
@@ -10,7 +11,11 @@
 import json
 import os
 
-LANGS = [('en', 'English'), ('tr', 'Türkçe')]
+LANGS = [('en', 'English'), ('ar', 'العربية'), ('de', 'Deutsch'), ('es', 'Español'), ('fr', 'Français'),
+         ('id', 'Bahasa Indonesia'), ('it', 'Italiano'), ('ja', '日本語'), ('ko', '한국어'),
+         ('pt', 'Português (Brasil)'), ('ru', 'Русский'), ('tr', 'Türkçe'), ('vi', 'Tiếng Việt'),
+         ('zh', '简体中文')]
+RTL = {'ar'}                     # written right to left: the window is mirrored
 LANG_DIR = os.path.join(os.path.dirname(__file__), 'lang')
 
 _state = {'lang': 'en', 'table': {}}
@@ -40,6 +45,19 @@ def set_language(code):
 
 def language():
     return _state['lang']
+
+
+def is_rtl():
+    return _state['lang'] in RTL
+
+
+def peek(code, text):
+    """`text` in another language without switching to it (for "restart to use ...")."""
+    try:
+        with open(os.path.join(LANG_DIR, f'{code}.json'), encoding='utf-8') as f:
+            return json.load(f).get(text) or text
+    except Exception:
+        return text
 
 
 def tr(text):
