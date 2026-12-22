@@ -188,6 +188,21 @@ def _gave_something(before, after, card):
     return int(diff.sum()) >= CHANGED_PIXELS
 
 
+# FIX (22 Dec, GitHub issue 15: "quicker with clicking troops"): every tap waited 0.45 s before looking.
+# Now the first look comes after TAP_LOOK seconds; only when it shows no change is a second look taken
+# TAP_LOOK later, so a slow game still gets as long as before and nothing is given less.
+TAP_LOOK = 0.25
+TAP_GAP = 0.18                 # between taps of a fixed count (was 0.25)
+
+
+def _look_again(vision, before, card, screen):
+    if _gave_something(before, screen, card):
+        return screen, True
+    time.sleep(TAP_LOOK)
+    screen = vision.grab()
+    return screen, _gave_something(before, screen, card)
+
+
 def _fill_with(vision, slot, screen):
     """Tap one card until a tap gives nothing more. Returns (given, last screen)."""
     given = 0
@@ -196,9 +211,9 @@ def _fill_with(vision, slot, screen):
             break
         before = screen
         tap(*slot)
-        time.sleep(0.45)
-        screen = vision.grab()
-        if not _gave_something(before, screen, slot):
+        time.sleep(TAP_LOOK)
+        screen, gave = _look_again(vision, before, slot, vision.grab())
+        if not gave:
             break                                # full, or this card cannot be given
         given += 1
     return given, screen
@@ -215,15 +230,24 @@ def _give_requested(vision, window):
             break                                # the game closes the window when the castle is full
         todo = [c for c in coloured_cards(screen) if (c[0] // 40, c[1] // 40) not in dead]
         if not todo:
-            break
+            time.sleep(TAP_LOOK)                 # a card can look grey for a moment after a tap
+            screen = vision.grab()
+            todo = [c for c in coloured_cards(screen) if (c[0] // 40, c[1] // 40) not in dead]
+            if not todo:
+                break
         card = todo[0]
         key = (card[0] // 40, card[1] // 40)
         before = screen
         tap(*card)
-        time.sleep(0.45)
+        time.sleep(TAP_LOOK)
         screen = vision.grab()
         still_there = any((c[0] // 40, c[1] // 40) == key for c in coloured_cards(screen))
         changed = not still_there or _gave_something(before, screen, card)
+        if not changed or not still_there:       # a slow or pressed frame: look once more before deciding
+            time.sleep(TAP_LOOK)
+            screen = vision.grab()
+            still_there = any((c[0] // 40, c[1] // 40) == key for c in coloured_cards(screen))
+            changed = not still_there or _gave_something(before, screen, card)
         taps[key] = taps.get(key, 0) + 1
         if changed:
             given += 1
@@ -278,7 +302,7 @@ def _donate_into_window(vision, cfg, button):
             continue
         for _ in range(count):
             tap(*slot)
-            time.sleep(0.25)
+            time.sleep(TAP_GAP)
             given += 1
         _log(f'Donated {count} x {key}')
         screen = vision.grab()

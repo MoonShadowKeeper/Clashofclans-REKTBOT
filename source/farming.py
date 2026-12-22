@@ -309,6 +309,9 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
             if gate:
                 return gate
             gate = smart.on_home(cfg, vision, stats, pause_if_needed)   # Smart page (all optional)
+            full_action = None                  # every home storage full (issue 16): after the chores
+            if gate in ('BUILDER_BASE', 'PROFILE_SWITCH'):
+                full_action, gate = gate, None
             if gate:
                 return gate
             print('[ZOOM] Zooming out')
@@ -337,6 +340,16 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                 time.sleep(0.5)
             if cg and cg.consume_cg_army_restore_pending():
                 army_selected = False
+            if full_action == 'PROFILE_SWITCH':
+                return 'PROFILE_SWITCH'
+            if full_action == 'BUILDER_BASE':
+                bb_result = builder_base.run(adb, vision, cfg, pause_if_needed)
+                if bb_result in ('RECOVERY', 'skipped'):
+                    from smart import economy as _economy
+                    _economy.bb_unavailable()          # not again while this account stays full
+                if bb_result == 'RECOVERY':
+                    return 'RECOVERY'
+                continue
             if profile_manager and global_config and recovery:
                 import main
                 if cfg.get('MULTI_VILLAGE_ENABLED', False) and main.active_profiles and main.last_profile_switch:

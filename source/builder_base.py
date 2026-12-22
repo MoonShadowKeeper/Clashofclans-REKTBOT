@@ -565,7 +565,7 @@ def run_only(adb, vision, cfg, stats=None, pause_if_needed=None):
         _log(f'Builder Base only: battle {i + 1}/{attacks}')
         result = attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False)))
         if result == RESTARTED:
-            return 'skipped'           # the restart reloaded the game: start over, no second relaunch
+            return RESTARTED           # the restart reloaded the game: start over, no second relaunch
         if not result:
             return 'RECOVERY'
         _notify_battle(cfg, i + 1, attacks)
@@ -601,7 +601,7 @@ def run(adb, vision, cfg, pause_if_needed=None):
         _log(f'Builder Base battle {i + 1}/{attacks}')
         result = attack_once(vision, pause_if_needed, quick=bool(cfg.get('BB_QUICK_SURRENDER', False)))
         if result == RESTARTED:
-            return 'skipped'           # the restart reloaded the game: start over, no second relaunch
+            return RESTARTED           # the restart reloaded the game: start over, no second relaunch
         if not result:
             return 'RECOVERY'
         _notify_battle(cfg, i + 1, attacks)

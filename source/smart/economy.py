@@ -214,16 +214,76 @@ def report(cfg, full=None):
 
 
 # ------------------------------------------------------------------ rest when nothing fits
+# FIX (22 Dec, GitHub issue 16): since 2.1.21 "Do not farm what is already full" closed the game for
+# 30 minutes the moment every storage was full, before the account switch or a Builder Base visit could
+# happen. With every home storage full the bot now goes where loot still counts: the Builder Base (when
+# its battles are on), then the next account (multi-account), and rests only when there is nowhere to go.
+_full = {'bb_done': set(), 'bb_unavailable': set(), 'accounts': {}}   # accounts: name -> time seen full
+FULL_MARK_SECONDS = 3600     # an account seen full longer ago may have room again (raided, upgraded)
+
+
+def _account():
+    try:
+        import main
+        if main.active_profiles and 0 <= main.current_profile_index < len(main.active_profiles):
+            return main.active_profiles[main.current_profile_index], list(main.active_profiles)
+    except Exception:
+        pass
+    return None, []
+
+
+def bb_unavailable():
+    """The Builder Base visit could not start (boat not found): rest or switch instead this time."""
+    _full['bb_unavailable'].add(_account()[0])
+
+
 def idle_gate(cfg, vision, full, pause_if_needed=None):
-    """Close the game for a while when every storage is full. Returns a farming gate or None."""
+    """When every storage is full: 'BUILDER_BASE', 'PROFILE_SWITCH', or close the game for a while.
+    Returns a farming gate or None."""
     # "Do not farm what is already full" rests too when everything is full: attacking would keep nothing
     if not ((cfg or {}).get('SMART_ECON_IDLE_WHEN_FULL') or (cfg or {}).get('SMART_SPEND_AWARE')) or not full:
         return None
+    account, accounts = _account()
     if not all(full.get(k) for k in ('gold', 'elixir', 'dark')):
+        _full['bb_done'].discard(account)            # room again: next time start over
+        _full['bb_unavailable'].discard(account)
+        _full['accounts'].pop(account, None)
         return None
     if cfg.get('UPGRADE_WALLS') and (vision.read_builders_free() or 0) > 0:
         return None                                # walls will take the overflow in a moment
+    multi = bool(cfg.get('MULTI_VILLAGE_ENABLED')) and len(accounts) > 1
+    import builder_base
+    bb = bool(cfg.get('BB_ATTACKS_ENABLED')) and account not in _full['bb_unavailable']
+    # One visit right away; with a single account further visits keep to "Visit every (minutes)" (the
+    # game rests in between), so the home chores still run and no battle is played for nothing.
+    if bb and (account not in _full['bb_done'] or (not multi and builder_base.due(cfg))):
+        _full['bb_done'].add(account)
+        print('[SMART] Every storage is full: playing Builder Base battles instead of resting')
+        return 'BUILDER_BASE'
+    if multi:
+        now = time.time()
+        if cfg.get('SWITCH_ON_LOOT_FULL'):
+            # "Switch when storages are full": the same list and the same stop as farming's own check,
+            # but with this storage reading, so the two never disagree (issue 13 again otherwise)
+            import main
+            main.loot_full_confirmed_profiles.add(account)
+            _full['bb_done'].discard(account)
+            if set(accounts) <= main.loot_full_confirmed_profiles:
+                print('[SMART] Every storage of every account is full: stopping ("Switch when storages are full")')
+                return 'STOP_BOT'
+            print('[SMART] Every storage is full: switching to the next account')
+            return 'PROFILE_SWITCH'
+        _full['accounts'][account] = now
+        recent = {a for a, t in _full['accounts'].items() if now - t < FULL_MARK_SECONDS}
+        if not set(accounts) <= recent:
+            _full['bb_done'].discard(account)
+            print('[SMART] Every storage is full: switching to the next account')
+            return 'PROFILE_SWITCH'
+        print('[SMART] Every storage of every account is full')
+        _full['accounts'].clear()                  # after the rest every account is looked at again
     import scheduler
     minutes = int(cfg.get('SMART_ECON_IDLE_MINUTES', 30) or 30)
+    if bb and not multi:                           # rest only until the next Builder Base visit
+        minutes = max(1, min(minutes, int((builder_base._state['next_visit'] - time.time()) // 60) + 1))
     ok = scheduler._idle(minutes * 60, 'Every storage is full, nothing more can be kept', pause_if_needed)
     return 'RECOVERY' if ok else 'END_CONDITION'
