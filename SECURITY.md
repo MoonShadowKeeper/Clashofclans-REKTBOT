@@ -14,6 +14,7 @@ Please **don't** open a public issue for security problems.
 Report it privately through GitHub Security Advisories:
 [Report a vulnerability](https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/security/advisories/new)
 (the **Security** tab → **Report a vulnerability**).
+If that form is not available to you, open an issue that only asks for a private contact, without any details of the problem.
 
 Include what you found, how to reproduce it, and which version and system you used. Leave real Telegram tokens, Discord
 webhook addresses and account details out of the report.
