@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas (Discussions)
+    url: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/discussions
+    about: Ask a question or share your setup, strategy or results.
+  - name: Video guide
+    url: https://youtu.be/NoyzI1imq4M
+    about: Watch how to set up and use Clash Rekt Bot.
+  - name: Troubleshooting
+    url: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT#troubleshooting
+    about: Fixes for the most common problems (connection, screen size, accounts, first start).

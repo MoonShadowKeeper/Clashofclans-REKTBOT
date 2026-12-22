@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in Clash Rekt Bot doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please update to the latest version first and try **Emulator → Test connection**:
+        most problems are a screen that isn't **1600 x 900 at 300 DPI** or a game that isn't in **English**.
+
+        **Before you paste anything:** issues are public and permanent. Paths such as `C:\Users\yourname\...` contain your
+        username: replace it with `USERNAME`. Blank out names or emails you don't want to share in screenshots, and never
+        post a Telegram bot token or a Discord webhook address.
+
+  - type: input
+    id: app-version
+    attributes:
+      label: Clash Rekt Bot version
+      description: Shown in the sidebar, under the name.
+      placeholder: 2.1.23
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: System version
+      description: The Windows build (run `winver`), macOS version or Linux distribution.
+      placeholder: Windows 11 24H2 (build 26100)
+
+  - type: input
+    id: emulator
+    attributes:
+      label: Emulator and its version
+      placeholder: MEmu 9.5.8.0
+    validations:
+      required: true
+
+  - type: input
+    id: screen
+    attributes:
+      label: Emulator resolution and DPI
+      placeholder: 1600 x 900, 300 DPI
+    validations:
+      required: true
+
+  - type: input
+    id: game
+    attributes:
+      label: Clash of Clans version and Town Hall level
+      placeholder: 19.32.21, Town Hall 15
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include which switches and strategy were on.
+      placeholder: |
+        1. Turned on ...
+        2. Pressed START
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead? Attach screenshots from `runtime/logs` if there are any.
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: From the **Logs** page, the lines around the problem. Replace your username with `USERNAME` first.
+      render: text
