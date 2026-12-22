@@ -421,6 +421,8 @@
  "When a request names the troops and spells it wants (the \"Requested:\" row in the chat), the bot gives exactly those: the game shows them in colour in the donation window. A request that names nothing gets what is listed in \"What to donate\". Turn this off to give the \"What to donate\" list to every request.": "要求に欲しいユニットと呪文が指定されている場合 (チャットの「Requested:」行)、ボットはそのとおりに送ります。ゲームは援軍画面でそれらを色付きで表示します。何も指定のない要求には「送る援軍」の内容を送ります。オフにすると、すべての要求に「送る援軍」のリストを送ります。",
  "Donation-only mode": "援軍専用モード",
  "No attacks at all: the bot keeps the clan chat open and donates the moment a request appears. Gives what a request asks for, otherwise what is listed in \"What to donate\"; requests it cannot fill are left alone. Play hours, breaks and stop conditions still apply.": "攻撃は一切しません。ボットはクランチャットを開いたままにし、要求が出た瞬間に援軍を送ります。要求の内容を送り、なければ「送る援軍」の内容を送ります。応えられない要求はそのままにします。プレイ時間、休憩、停止条件は引き続き適用されます。",
+ "Give Capital Gold to the Capital Treasury": "キャピタルゴールドをキャピタルの宝庫に入れる",
+ "Every 4 hours, puts all your Capital Gold into the Capital Treasury (this raises your Reputation). Only when your clan has finished every Capital upgrade; otherwise nothing is given. It cannot be taken back.": "4 時間ごとに、所持しているキャピタルゴールドをすべてキャピタルの宝庫 (Capital Treasury) に入れます (評判が上がります)。クランがキャピタルのアップグレードをすべて完了している場合のみ行い、それ以外は何も入れません。入れたゴールドは取り戻せません。",
  "Look for requests every (minutes)": "要求の確認間隔 (分)",
  "How often the bot opens the clan chat between attacks. 1 answers requests fastest; each look takes a few seconds.": "攻撃の合間にボットがクランチャットを開く頻度です。1 が最も早く要求に応えます。1 回の確認に数秒かかります。",
  "Look at the chat every (seconds)": "チャットの確認間隔 (秒)",

@@ -67,6 +67,7 @@ def run_attack(adb, vision, active_config=None):
     # 1) main air troop line
     if 'troop_dragon' in tabs:
         deploy_troop(tabs['troop_dragon'], main_line_points[:main_count])
+        cards.started()                      # the spells are timed from here
         snapshot['troop_dragon'] = max(0, int(snapshot.get('troop_dragon', 0)) - int(main_count))
     wait(0.6)
 

@@ -159,6 +159,7 @@ class Vision:
         found = {}
         matches = {}
         scores = {}
+        siege_sure = {}                  # plain correlation of the siege pictures: (score, x, y)
         for name, tpl in Z.tab_templates.items():
             img = tpl['img']
             w = int(tpl['w'])
@@ -209,6 +210,9 @@ class Vision:
                     if ATTACK_DEBUG:
                         print(f'[VISION] Tab {name} found x{len(picked)} (best={picked[0][0]:.2f})')
                 continue
+            if name.startswith('siege_') and name != 'siege_none':
+                _, sure, _, at = cv2.minMaxLoc(res)
+                siege_sure[name] = (float(sure), at[0] + w // 2, region[1] + at[1] + h // 2)
             method = cv2.TM_CCORR_NORMED if name.startswith('siege_') else cv2.TM_CCOEFF_NORMED
             result = cv2.matchTemplate(roi, img, method) if name.startswith('siege_') else res
             _, max_val, _, max_loc = cv2.minMaxLoc(result)
@@ -227,7 +231,15 @@ class Vision:
         # when a known troop, hero or spell card sits on the same slot.
         siege = [n for n in found if n.startswith('siege_')]
         if siege:
+            # FIX (22 Dec, seen live): the grey empty-slot picture (siege_none) scored above a Siege
+            # Barracks still waiting in the bar, so it was never dropped. A machine that is really
+            # recognised (plain correlation, 0.80 there against 0.61 for the others) wins.
             best = max(siege, key=lambda n: scores.get(n, 0.0))
+            sure = max((n for n in siege if n in siege_sure), key=lambda n: siege_sure[n][0], default=None)
+            if sure and siege_sure[sure][0] >= 0.72:
+                best = sure
+                found[best] = siege_sure[best][1:]
+                matches[best] = [siege_sure[best][1:]]
             bx = found[best][0]
             near = int(45 * scale)
             taken = any(abs(px - bx) < near for n, pts in matches.items() if not n.startswith('siege_')
@@ -930,16 +942,29 @@ class Vision:
         for _ in range(5):
             time.sleep(0.6)
             now = M._read_battle_end_loot_once(debug)
-            if now == last:
+            # Two equal reads of nothing prove nothing: the rows may not have faded in yet.
+            if now == last and any(now):
                 break
             last = now
         return last
 
+    @staticmethod
+    def _battle_loot_two_rows(screen):
+        """True when the end screen lists only gold and elixir. FIX (22 Dec, seen live: 36 of 212 battles
+        logged 0/0/0 while the screen showed 868 622 / 651 621): without dark elixir the two rows are
+        centred lower and the usual boxes miss them. Decided by where the coin and the drop are."""
+        def icon(y, lo, hi):
+            hsv = cv2.cvtColor(screen[y - 14:y + 14, 856:888], cv2.COLOR_BGR2HSV).reshape(-1, 3)
+            h, s, _v = np.median(hsv, axis=0)
+            return lo <= h <= hi and s > 130
+        return icon(441, 18, 32) and icon(508, 138, 156) and not (icon(413, 18, 32) and icon(473, 138, 156))
+
     def _read_battle_end_loot_once(M, debug=False):
         """One read of the battle-end screen: sum of 'top' and 'bottom' rows per resource."""
         screen = M.grab()
-        gold_top = crop(screen, fp.BATTLE_GOLD_TOP_REGION)
-        elixir_top = crop(screen, fp.BATTLE_ELIXIR_TOP_REGION)
+        two_rows = M._battle_loot_two_rows(screen)
+        gold_top = crop(screen, fp.BATTLE_GOLD_TWO_ROWS_REGION if two_rows else fp.BATTLE_GOLD_TOP_REGION)
+        elixir_top = crop(screen, fp.BATTLE_ELIXIR_TWO_ROWS_REGION if two_rows else fp.BATTLE_ELIXIR_TOP_REGION)
         dark_top = crop(screen, fp.BATTLE_DARK_TOP_REGION)
         gold_bot = crop(screen, fp.BATTLE_GOLD_BOTTOM_REGION)
         elixir_bot = crop(screen, fp.BATTLE_ELIXIR_BOTTOM_REGION)
@@ -981,7 +1006,7 @@ class Vision:
         g_bot = B(gold_bot, 'gold_bot')
         e_top = B(elixir_top, 'elixir_top')
         e_bot = B(elixir_bot, 'elixir_bot')
-        d_top = B(dark_top, 'dark_top')
+        d_top = 0 if two_rows else B(dark_top, 'dark_top')
         d_bot = B(dark_bot, 'dark_bot')
         gold = g_top + g_bot
         elixir = e_top + e_bot

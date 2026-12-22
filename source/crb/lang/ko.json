@@ -421,6 +421,8 @@
  "When a request names the troops and spells it wants (the \"Requested:\" row in the chat), the bot gives exactly those: the game shows them in colour in the donation window. A request that names nothing gets what is listed in \"What to donate\". Turn this off to give the \"What to donate\" list to every request.": "요청에 원하는 유닛과 마법이 적혀 있으면(채팅의 \"Requested:\" 줄) 봇이 정확히 그것을 지원합니다. 게임은 지원 창에서 이를 색으로 표시합니다. 아무것도 적혀 있지 않은 요청에는 \"지원할 항목\"에 적힌 것을 지원합니다. 이 옵션을 끄면 모든 요청에 \"지원할 항목\" 목록을 지원합니다.",
  "Donation-only mode": "지원 전용 모드",
  "No attacks at all: the bot keeps the clan chat open and donates the moment a request appears. Gives what a request asks for, otherwise what is listed in \"What to donate\"; requests it cannot fill are left alone. Play hours, breaks and stop conditions still apply.": "공격은 전혀 하지 않습니다. 봇이 클랜 채팅을 열어 두고 요청이 올라오는 즉시 지원합니다. 요청한 것을, 없으면 \"지원할 항목\"에 적힌 것을 지원하며, 채울 수 없는 요청은 그대로 둡니다. 플레이 시간, 휴식, 중지 조건은 그대로 적용됩니다.",
+ "Give Capital Gold to the Capital Treasury": "수도 금고에 수도 골드 넣기",
+ "Every 4 hours, puts all your Capital Gold into the Capital Treasury (this raises your Reputation). Only when your clan has finished every Capital upgrade; otherwise nothing is given. It cannot be taken back.": "4시간마다 보유한 수도 골드를 모두 수도 금고(Capital Treasury)에 넣습니다 (평판이 올라갑니다). 클랜이 수도 업그레이드를 모두 완료했을 때만 넣으며, 그렇지 않으면 아무것도 넣지 않습니다. 넣은 골드는 되돌릴 수 없습니다.",
  "Look for requests every (minutes)": "요청 확인 간격(분)",
  "How often the bot opens the clan chat between attacks. 1 answers requests fastest; each look takes a few seconds.": "공격 사이에 봇이 클랜 채팅을 여는 빈도입니다. 1이 요청에 가장 빨리 응답합니다. 확인할 때마다 몇 초가 걸립니다.",
  "Look at the chat every (seconds)": "채팅 확인 간격(초)",

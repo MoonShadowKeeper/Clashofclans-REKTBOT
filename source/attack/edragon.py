@@ -27,6 +27,11 @@ def _build_dynamic_hero_lists(tabs):
     return (main_heroes, duke_heroes)
 
 
+# Housing space of the known air troops that can be the main line.
+MAIN_AIR_SPACE = {'troop_super_dragon': 40, 'troop_inferno_dragon': 15, 'troop_bdragon': 10,
+                  'troop_super_minion': 12, 'troop_rocket_balloon': 8, 'troop_minion': 2}
+
+
 def run_attack(adb, vision, active_config=None):
     v = vision                       # `adb` argument is unused
     set_attack_runtime_settings(active_config)
@@ -50,13 +55,25 @@ def run_attack(adb, vision, active_config=None):
             cards = [c for c in find_unknown_cards(v, tabs, v.grab()) if c[3] == 'troop' and c[2] >= 3]
             if cards:
                 unknown_main = max(cards, key=lambda c: c[2])
-                print(f'[EDRAGON] No Electro Dragons in the army: the {unknown_main[2]}x card without a '
-                      f'picture (x={unknown_main[0]}) goes in as the main line')
         except Exception as e:
             print(f'[EDRAGON] Unknown-card check failed: {e.__class__.__name__}: {e}')
     main_heroes, duke_heroes = _build_dynamic_hero_lists(tabs)
     snapshot = read_battle_snapshot(v, tabs, log_prefix='EDRAGON')
-    main_count = snapshot.get('troop_edragon', 0) or (unknown_main[2] if unknown_main else 0)
+    # FIX (22 Dec, seen live over 212 battles): with 8 Super Dragons and no Electro Dragons there was no
+    # main line either; they went in as 'left over' about 8 s after the siege machine. The biggest known
+    # air troop is the main line now.
+    # Biggest means housing space (10 Minions are not the main force next to 8 Super Dragons).
+    known_main = None
+    if 'troop_edragon' not in tabs:
+        air = [(int(snapshot.get(k, 0) or 0) * space, k) for k, space in MAIN_AIR_SPACE.items() if k in tabs]
+        if air and max(air)[0] >= 40 and (not unknown_main or max(air)[0] >= unknown_main[2] * 10):
+            known_main, unknown_main = max(air)[1], None
+            print(f'[EDRAGON] No Electro Dragons in the army: {snapshot[known_main]}x {known_main[6:]} go in as the main line')
+        elif unknown_main:
+            print(f'[EDRAGON] No Electro Dragons in the army: the {unknown_main[2]}x card without a '
+                  f'picture (x={unknown_main[0]}) goes in as the main line')
+    main_count = (int(snapshot.get('troop_edragon', 0) or 0) or (int(snapshot[known_main]) if known_main else 0)
+                  or (unknown_main[2] if unknown_main else 0))
     balloon_count = snapshot.get('troop_balloon', 0)
     th_pos = v.get_townhall_pos()
     width = get_troop_drop_width(AIR_TROOP_WIDTH)
@@ -87,6 +104,10 @@ def run_attack(adb, vision, active_config=None):
         snapshot['troop_edragon'] = max(0, int(snapshot.get('troop_edragon', 0)) - int(main_count))
     elif unknown_main:
         deploy_troop((unknown_main[0], unknown_main[1]), main_line_points)
+    elif known_main:
+        deploy_troop(tabs[known_main], main_line_points)
+        snapshot[known_main] = max(0, int(snapshot.get(known_main, 0)) - int(main_count))
+    cards.started()                          # the spells are timed from here, whatever the siege machine takes
     wait(0.6)
 
     # 1b) FIX: Dragon Riders ride with the main line. They used to wait for the final dump, i.e. after
@@ -102,7 +123,8 @@ def run_attack(adb, vision, active_config=None):
         deploy_troop(tabs['troop_balloon'], balloon_line_points)
         snapshot['troop_balloon'] = max(0, int(snapshot.get('troop_balloon', 0)) - int(balloon_count))
     # 2b) whatever the game refused (taps inside the no-deploy zone): again, right away
-    redeploy_missing(v, tabs, ['troop_edragon', 'troop_dragon_rider', 'troop_balloon'], side_line, center, width,
+    redeploy_missing(v, tabs, ['troop_edragon', 'troop_dragon_rider', 'troop_balloon'] +
+                     ([known_main] if known_main else []), side_line, center, width,
                      snapshot)
     wait(0.8)
 

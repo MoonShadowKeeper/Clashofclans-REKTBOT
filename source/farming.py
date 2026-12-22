@@ -399,6 +399,10 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                     return 'RECOVERY'
                 if war_result == 'attacked':
                     continue
+            if capital.contribute_due(cfg):  # NEW (22 Dec, issue 11): Capital Gold into the Capital Treasury
+                if capital.contribute(vision) == 'RECOVERY':
+                    return 'RECOVERY'
+                continue
             if capital.due(cfg):  # new: Clan Capital raid attacks (raid weekends)
                 if capital.run(adb, vision, cfg, pause_if_needed) == 'RECOVERY':
                     return 'RECOVERY'

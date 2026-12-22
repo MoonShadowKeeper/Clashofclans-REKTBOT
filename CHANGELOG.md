@@ -6,6 +6,17 @@ Under *Fixed*, an entry usually names the problem that was fixed. The newest ver
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.24] - 2026-12-22
+
+### Added
+- Give Capital Gold to the Capital Treasury (Clan & Events → Clan Capital, off by default), for clans that have finished every Capital upgrade.
+
+### Fixed
+- "Connection lost" and "Another device is connecting" popups not recognised on emulators that show a wide dialog.
+- Battles without dark elixir loot counted as 0 / 0 / 0.
+- A siege machine the game refused stayed in the bar for the whole battle.
+- Super Dragons and other air troops went in last when the army has no Electro Dragons.
+
 ## [2.1.23] - 2026-12-22
 
 ### Fixed
@@ -228,6 +239,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Installers for Windows, macOS and Linux.
 - More reliable: reconnects when the emulator drops, restarts a frozen emulator, Stop is instant and safe.
 
+[2.1.24]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.24
 [2.1.23]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.23
 [2.1.22]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.22
 [2.1.21]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.21

@@ -389,6 +389,8 @@ SETTINGS = [
        depends_on={'any': ['DONATE_ENABLED', 'DONATE_ONLY']}),
     _s('DONATE_ONLY', 'Donation-only mode', 'bool', False, P, 'Clan: Donations',
        'No attacks at all: the bot keeps the clan chat open and donates the moment a request appears. Gives what a request asks for, otherwise what is listed in "What to donate"; requests it cannot fill are left alone. Play hours, breaks and stop conditions still apply.'),
+    _s('CAPITAL_CONTRIBUTE', 'Give Capital Gold to the Capital Treasury', 'bool', False, P, 'Clan: Capital',
+       'Every 4 hours, puts all your Capital Gold into the Capital Treasury (this raises your Reputation). Only when your clan has finished every Capital upgrade; otherwise nothing is given. It cannot be taken back.'),
     _s('DONATE_INTERVAL_MINUTES', 'Look for requests every (minutes)', 'int', 5, P, 'Clan: Donations',
        'How often the bot opens the clan chat between attacks. 1 answers requests fastest; each look takes a few seconds.',
        depends_on='DONATE_ENABLED', min=1, max=60, step=1),

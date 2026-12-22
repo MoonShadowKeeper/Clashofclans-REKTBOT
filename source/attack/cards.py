@@ -369,15 +369,14 @@ def drop_troops(vision, cards, label='still in the bar', page=0):
 
 
 def drop_siege(vision, pos, name):
-    from attack.attacklogic import closest_point_on_line_with_margin
+    from attack.attacklogic import closest_point_on_line_with_margin, place_siege, siege_deployed
+    if siege_deployed(vision.grab(), pos[0]):
+        return False                    # already out: tapping its card would use its ability
     th, side, _centre = _context(vision)
     point = _safe(closest_point_on_line_with_margin(th, side, 0))
     kind = 'air' if name in AIR_SIEGE else 'ground'
     print(f'[DEPLOY] {name.replace("siege_", "")} ({kind} siege machine) on the side nearest the Town Hall')
-    tap(int(pos[0]), int(pos[1]))
-    time.sleep(0.2)
-    tap_raw(*point)
-    time.sleep(0.4)
+    return place_siege(vision, pos, [point], name)
 
 
 def play_bar(vision, label='still in the bar'):
@@ -394,11 +393,22 @@ def play_bar(vision, label='still in the bar'):
             break
         frame = vision.grab()
         tabs, unknown = _page_cards(vision, frame)
-        troops, heroes = [], []
+        troops, heroes, stop = [], [], False
         for name, pos in tabs.items():
             if name.startswith('hero_'):
                 if hero_not_deployed(frame, pos):
                     heroes.append((name, pos))
+                continue
+            if name.startswith('siege_') and name != 'siege_none':
+                # FIX (22 Dec): a siege card shows no count, so the count check below skipped it every
+                # time and a machine the game had refused was never tried again.
+                if _dead_key(page, name, pos) not in _s['dead'] and _in_battle(vision):
+                    placed = drop_siege(vision, (pos[0], CARD_Y), name)
+                    did = bool(placed) or did
+                    if placed is None:
+                        stop = True              # a reward window or the end: nothing more is tapped now,
+                        break                    # the next scan looks again
+                    _s['dead'].add(_dead_key(page, name, pos))      # one siege machine per battle
                 continue
             n = _count(vision, pos)
             if not n or _dead_key(page, name, pos) in _s['dead']:
@@ -409,14 +419,10 @@ def play_bar(vision, label='still in the bar'):
             elif name == 'siege_none':
                 if _dead_key(page, None, pos) not in _s['dead']:
                     troops.append((None, (pos[0], CARD_Y), n))   # a pale card (seen: reward troops), not a siege
-            elif name.startswith('siege_'):
-                if not _in_battle(vision):
-                    break
-                drop_siege(vision, (pos[0], CARD_Y), name)
-                _s['dead'].add(_dead_key(page, name, pos))      # one siege machine per battle
-                did = True
             else:
                 troops.append((name, pos, n))
+        if stop:
+            break
         for x, y, n, kind in unknown:
             if _dead_key(page, None, (x, y)) in _s['dead']:
                 continue

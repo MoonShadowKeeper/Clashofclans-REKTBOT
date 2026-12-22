@@ -29,6 +29,7 @@ import random
 import math
 
 import cv2
+import numpy as np
 from adb import tap, tap_raw, tap_batch_small
 from attack.threeside_coords import THREE_SIDES
 
@@ -328,14 +329,73 @@ def find_siege_tab(tabs):
     return None
 
 
+def siege_deployed(screen, x):
+    """True when the siege card at x is out: the card is then taller (its colour reaches y 734, under a
+    health bar) or grey (destroyed). Measured on eight recorded frames (22 Dec)."""
+    x = int(x)
+    body = screen[755:880, max(0, x - 40):x + 40]
+    if body.size and float(cv2.cvtColor(body, cv2.COLOR_BGR2HSV)[..., 1].mean()) < 30:
+        return True
+    card = np.median(screen[746:752, max(0, x - 35):x + 35].reshape(-1, 3), axis=0)
+    above = np.median(screen[733:737, max(0, x - 35):x + 35].reshape(-1, 3), axis=0)
+    return float(np.abs(card - above).max()) < 35
+
+
+def place_siege(vision, pos, points, name=None, max_tries=6):
+    """FIX (22 Dec, seen live): the siege machine got one tap and nobody looked: when the game refused
+    the spot, the machine stayed in the bar for the whole battle. Now every drop is checked, and the
+    next spot is tried: further out on the same line, then the other sides.
+    True = placed, False = refused at every spot tried, None = stopped (battle over, a reward window
+    opened, or the card is not where it was): worth another go later."""
+    first = points[0]
+    cx, cy = 800, 430
+    spots = list(points)
+    for out in (1.06, 1.12):
+        spots.append((cx + (first[0] - cx) * out, cy + (first[1] - cy) * out))
+    spots += [closest_side_midpoint(first, [s]) for s in THREE_SIDES]
+    x, tries = int(pos[0]), 0
+    for p in spots:
+        p = (int(p[0]), int(p[1]))
+        if tries >= max_tries:
+            break
+        if not tap_is_safe(p):
+            continue
+        # taps on a "Pick a Reward!" window would pick a reward; it also shifts the cards
+        if not vision.is_in_battle() or _reward_window_open(vision):
+            return None
+        if tries in (0, 3):                 # a refused card stays selected: no need to tap it every time
+            if tries:                       # never tap a machine that is out: that uses its ability
+                time.sleep(0.5)
+                if siege_deployed(vision.grab(), x):
+                    return True
+                if name:
+                    from attack.cards import _match_near
+                    at = _match_near(vision, name, x)
+                    if at and abs(at[0] - x) > 60:
+                        x = int(at[0])
+            tap(x, int(pos[1]))
+            time.sleep(0.15)
+        tries += 1
+        tap(*p)
+        time.sleep(0.6)
+        if siege_deployed(vision.grab(), x):
+            if tries > 1:
+                print(f'[DEPLOY] Siege machine placed on try {tries} at {p}')
+            return True
+    print(f'[DEPLOY] The siege machine was refused at {tries} spot(s)')
+    return False
+
+
 def deploy_siege_if_present(tabs, drop_point, vision=None):
     v = vision
     siege = find_siege_tab(tabs)
-    if not siege:
+    if not siege or siege[0] == 'siege_none':     # the empty slot's picture is not a machine
         return False
     name, pos = siege
     if v:
         v.cached_siege_tab = pos
+        # 3 spots here, so the rest of the attack is not held up; attack/cards.py tries all of them after it
+        return bool(place_siege(v, pos, [drop_point], name, max_tries=3))
     tap(*pos)
     time.sleep(0.1)
     tap(*drop_point)

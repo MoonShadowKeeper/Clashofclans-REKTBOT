@@ -421,6 +421,8 @@
  "When a request names the troops and spells it wants (the \"Requested:\" row in the chat), the bot gives exactly those: the game shows them in colour in the donation window. A request that names nothing gets what is listed in \"What to donate\". Turn this off to give the \"What to donate\" list to every request.": "当请求指明想要的兵种和法术时（聊天中的“Requested:”一行），机器人只捐赠这些：游戏会在捐赠窗口中用彩色显示它们。未指明内容的请求则捐赠“捐赠内容”中列出的部队。关闭此项则对每个请求都按“捐赠内容”列表捐赠。",
  "Donation-only mode": "仅捐赠模式",
  "No attacks at all: the bot keeps the clan chat open and donates the moment a request appears. Gives what a request asks for, otherwise what is listed in \"What to donate\"; requests it cannot fill are left alone. Play hours, breaks and stop conditions still apply.": "完全不进攻：机器人保持部落聊天打开，一出现请求就立即捐赠。按请求内容捐赠，否则捐赠“捐赠内容”中列出的部队；无法满足的请求会被忽略。运行时段、休息和停止条件仍然有效。",
+ "Give Capital Gold to the Capital Treasury": "将都城金币存入都城宝库",
+ "Every 4 hours, puts all your Capital Gold into the Capital Treasury (this raises your Reputation). Only when your clan has finished every Capital upgrade; otherwise nothing is given. It cannot be taken back.": "每 4 小时将你的全部都城金币存入都城宝库 (Capital Treasury)（可提升你的声望）。仅在部落已完成所有都城升级时进行；否则不会存入。存入后无法取回。",
  "Look for requests every (minutes)": "查找请求间隔（分钟）",
  "How often the bot opens the clan chat between attacks. 1 answers requests fastest; each look takes a few seconds.": "机器人在两次进攻之间打开部落聊天的频率。1 响应请求最快；每次查看需要几秒钟。",
  "Look at the chat every (seconds)": "查看聊天间隔（秒）",

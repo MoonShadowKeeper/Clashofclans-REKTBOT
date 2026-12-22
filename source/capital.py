@@ -47,7 +47,21 @@ HUD_ZONES = ((0, 0, 400, 320), (1230, 0, 1600, 330), (0, 380, 160, 660), (0, 700
              (340, 780, 820, 900), (1270, 380, 1600, 900))
 AIRSHIP_SCALES = (1.0, 1.05, 1.1, 0.95, 0.9, 1.15, 1.2, 0.85, 0.8, 0.7, 0.6, 0.5)
 
-_state = {'next_run': 0.0, 'failed_trips': 0}
+_state = {'next_run': 0.0, 'failed_trips': 0, 'next_contribute': {}, 'failed_contribute': 0}
+
+# Capital Treasury (NEW, 22 Dec, GitHub issue 11). Seen live at 1600x900: the "i" next to "Clan Capital"
+# lists the upgrades in progress; when every upgrade is done it lists "Capital Treasury". Tapping that line
+# opens Capital Peak with the Capital Hall selected and a "Treasury" button; its window has a green
+# "Contribute <all your Capital Gold>" button. A clan with upgrades still open has no such line, and the bot
+# then does nothing.
+INFO_BUTTON = (680, 33)
+INFO_LIST_REGION = (590, 110, 1010, 600)
+TREASURY_BUTTON_REGION = (560, 690, 1300, 860)
+TREASURY_TITLE_REGION = (560, 15, 1040, 95)
+CONTRIBUTE_REGION = (1040, 730, 1340, 860)
+TREASURY_CLOSE = (1313, 50)
+GOLD_COUNTER = (1390, 30, 1510, 72)
+RAID_WINDOW_CLOSE = (1354, 102)
 
 
 def _log(msg):
@@ -56,6 +70,20 @@ def _log(msg):
 
 def due(cfg):
     return bool(cfg.get('CAPITAL_RAIDS_ENABLED', False)) and time.time() >= _state['next_run']
+
+
+def _village():
+    """The account being played (each has its own Capital Gold), None with a single one."""
+    try:
+        from smart.economy import _account
+        return _account()[0]
+    except Exception:
+        return None
+
+
+def contribute_due(cfg):
+    return (bool(cfg.get('CAPITAL_CONTRIBUTE', False))
+            and time.time() >= _state['next_contribute'].get(_village(), 0.0))
 
 
 def _wait(cond, seconds, step=1.0):
@@ -307,4 +335,94 @@ def run(adb, vision, cfg, pause_if_needed=None):
             return 'RECOVERY'
         attacks += 1
     _log(f'{attacks} raid attack(s) made')
+    return 'done' if go_home(vision) else 'RECOVERY'
+
+
+# ---------------------------------------------------------------------------------------------
+def _find(vision, region, key, seconds=0.0):
+    """Centre of the picture `key` in `region`, waiting up to `seconds` for it, else None."""
+    end = time.time() + seconds
+    while True:
+        hit = vision.match_template_region(region, key, 0.8)
+        if hit or time.time() >= end:
+            return hit
+        time.sleep(0.5)
+
+
+def _contribute_button(vision):
+    """The green Contribute button, or None (missing, or grey: no Capital Gold to give)."""
+    hit = _find(vision, CONTRIBUTE_REGION, 'capital_contribute')
+    if not hit:
+        return None
+    x, y = int(hit[0]), int(hit[1])
+    hsv = cv2.cvtColor(vision.grab()[y - 15:y + 50, x - 80:x + 80], cv2.COLOR_BGR2HSV)
+    green = (hsv[..., 0] > 30) & (hsv[..., 0] < 75) & (hsv[..., 1] > 110)
+    return (x, y + 15) if float(green.mean()) > 0.25 else None
+
+
+def _give_to_treasury(vision, look_only=False):
+    """On the Capital map: open the treasury and contribute. Returns what happened, for the log."""
+    tap(*INFO_BUTTON)
+    line = _find(vision, INFO_LIST_REGION, 'capital_treasury_line', 4)
+    if not line:
+        tap(*INFO_BUTTON)
+        if 'capital_treasury_line' not in vision.templates:
+            return 'the picture templates/capital/capital_treasury_line.png is missing: nothing given'
+        return 'no Capital Treasury in the list (the clan still has Capital upgrades open): nothing given'
+    tap(*line)
+    button = _find(vision, TREASURY_BUTTON_REGION, 'capital_treasury_button', 8)
+    if not button:
+        return f'the Treasury button did not show, saved {_save(vision, "no_treasury")}'
+    time.sleep(0.5)
+    tap(*button)
+    if not _find(vision, TREASURY_TITLE_REGION, 'capital_treasury_title', 6):
+        return f'the Capital Treasury window did not open, saved {_save(vision, "no_treasury")}'
+    time.sleep(0.5)
+    give = _contribute_button(vision)
+    if not give:
+        result = 'no Capital Gold to give'
+    elif look_only:
+        result = f'ready to contribute at {give} (look only)'
+    else:
+        x1, y1, x2, y2 = GOLD_COUNTER
+        before = vision.grab()[y1:y2, x1:x2].copy()
+        tap(*give)
+        time.sleep(2.5)
+        after = vision.grab()[y1:y2, x1:x2]
+        if float(cv2.absdiff(before, after).mean()) > 4:
+            result = 'Capital Gold contributed to the Capital Treasury'
+        else:
+            # never guess at a window that was not seen yet: keep a picture and leave
+            result = f'the Capital Gold did not change after Contribute, saved {_save(vision, "contribute")}'
+    if _find(vision, TREASURY_TITLE_REGION, 'capital_treasury_title'):
+        tap(*TREASURY_CLOSE)
+        time.sleep(1.0)
+    return result
+
+
+def contribute(vision, look_only=False):
+    """Put all Capital Gold into the Capital Treasury (CAPITAL_CONTRIBUTE). 'done', 'skipped' or 'RECOVERY'."""
+    village = _village()
+    _state['next_contribute'][village] = time.time() + RECHECK_SECONDS
+    if not go_to_capital(vision):
+        _state['failed_contribute'] += 1
+        if _state['failed_contribute'] < MAX_FAILED_TRIPS:
+            _state['next_contribute'][village] = time.time() + RETRY_SECONDS
+        else:
+            _state['failed_contribute'] = 0
+        return 'skipped' if vision.is_home_village() else 'RECOVERY'
+    _state['failed_contribute'] = 0
+    time.sleep(1.5)
+    if vision.match_template_region(NEXT_RAID_REGION, 'capital_next_raid', 0.8):
+        tap(*RAID_WINDOW_CLOSE)                 # the "Congratulations / Next Raid" window covers the map
+        time.sleep(1.5)
+    _log('Treasury: ' + _give_to_treasury(vision, look_only))
+    for _ in range(3):                          # from Capital Peak back to the Capital map
+        if _on_capital(vision):
+            break
+        if _find(vision, TREASURY_TITLE_REGION, 'capital_treasury_title'):
+            tap(*TREASURY_CLOSE)
+            time.sleep(1.0)
+        tap(*MAP_BUTTON)
+        _wait(lambda: _on_capital(vision), 6)
     return 'done' if go_home(vision) else 'RECOVERY'
