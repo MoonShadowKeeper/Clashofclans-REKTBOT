@@ -55,7 +55,7 @@ def _best(gray, tpl_gray, scales):
 SEARCH_BOX = (120, 50, 1480, 760)      # skip the HUD (loot, buttons, troop bar)
 
 
-def measure_scale(vision, screen=None):
+def measure_scale(vision, screen=None, home=False):
     """(scale, score, pos) of the village drawing relative to the reference zoom, or (None, score, None).
 
     Colour matching like Vision.find_townhall (grey matching locks onto random walls)."""
@@ -94,7 +94,9 @@ def measure_scale(vision, screen=None):
     if name != _state['template']:
         _state['template'] = name
         cal = _load_cal()
-        if cal.get('th_template') != name and sc < 0.9:
+        # FIX (23 Dec): only a village drawn small (< 0.9) was remembered, so a Town Hall 19 village at the
+        # normal zoom was searched with every picture again after each start (20-30 s)
+        if cal.get('th_template') != name and (home or sc < 0.9):
             cal['th_template'] = name    # only remember it from the home view (battles vary)
             _save_cal(cal)
     return float(sc), float(m), (pos[0] + x1, pos[1] + y1)
@@ -137,14 +139,14 @@ def normalize(vision, zoom_out_full, spread, label=''):
     spread length that reaches TARGET is found once by bisection and stored per scenery.
     zoom_out_full() zooms fully out, spread(px) spreads the fingers by px. Returns the final scale."""
     _state['world_scale'] = 1.0
-    scale, _score, _pos = measure_scale(vision)
+    scale, _score, _pos = measure_scale(vision, home=True)
     probe = 0
     if scale is None:
         # A scenery that zooms out very far draws the Town Hall too small to measure (or this is
         # not the home village at all). One probe spread tells them apart.
         spread(PROBE_TRAVEL)
         time.sleep(1.0)
-        scale, _score, _pos = measure_scale(vision)
+        scale, _score, _pos = measure_scale(vision, home=True)
         if scale is None:
             zoom_out_full()              # still nothing: not a home village view, undo the probe
             return None

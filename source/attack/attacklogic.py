@@ -362,7 +362,7 @@ def place_siege(vision, pos, points, name=None, max_tries=6):
         if not tap_is_safe(p):
             continue
         # taps on a "Pick a Reward!" window would pick a reward; it also shifts the cards
-        if cards.tick(vision):              # the spells do not wait for the siege machine
+        if tries and cards.tick(vision, limit=1):       # the spells do not wait for a machine that is refused
             frame, select = vision.grab(), True
         with cards.still(vision, frame):
             if not vision.is_in_battle() or _reward_window_open(vision):
@@ -484,7 +484,7 @@ def dump_remaining_troops(tabs, vision, side_line, center, troop_counts=None, ex
             if troop_counts is not None and name in troop_counts:
                 troop_counts[name] = 0
     if left:
-        cards.drop_troops(vision, left, 'left over')
+        cards.drop_troops(vision, left, 'left over', frame=frame)
 
 
 def _dump_remaining_troops_one_line(tabs, vision, side_line, center, troop_counts=None, exclude_names=None,
@@ -901,7 +901,8 @@ def deploy_hidden_cards(vision, tabs, th_pos, point_for=None, log_prefix='ATTACK
     of the taps went nowhere (Ice Block 4 -> 3, Rage left at 1). The pass stops when that window is up
     and sets vision.hidden_cards_left; the battle loop runs it again (only_counted=True: only cards that
     still show a count) once the reward is picked."""
-    target = th_pos or BASE_CENTRE
+    from attack.cards import _safe
+    target = _safe(th_pos or BASE_CENTRE)       # a Town Hall at the very bottom is next to the troop bar
     if troop_point is None:
         side = THREE_SIDES[closest_side_index(target, THREE_SIDES)]
         troop_point = closest_point_on_line_with_margin(target, side, 160)

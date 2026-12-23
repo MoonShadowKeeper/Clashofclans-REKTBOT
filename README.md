@@ -301,7 +301,7 @@ The check only downloads the release information from GitHub; nothing about you 
 ## Game updates
 
 ### Clash of Titans update (November 2026, Town Hall 19)
-Clash Rekt Bot has been prepared for this update from the official patch notes and from creators' videos of the update (new screens checked frame by frame). It has **not yet been tested on a Town Hall 19 village**. Here is what changed and how the bot handles it:
+Clash Rekt Bot has been prepared for this update from the official patch notes and from creators' videos of the update (new screens checked frame by frame). **Town Hall 19 is recognised since 2.1.27.** Here is what changed and how the bot handles it:
 
 | Game change | What the bot does |
 |---|---|
@@ -309,7 +309,7 @@ Clash Rekt Bot has been prepared for this update from the official patch notes a
 | **Emotes** on the victory screen | The bot looks for **Return Home** on the screen before tapping it. If it can't find it, it taps the usual spot. |
 | **Star Bonus** reworked (Snack Packs at 2 and 5 stars, Clan Castle Treasury) and new pop-ups | Windows left open over the village are closed with their red **X**. The bot never taps an unknown **Okay** or **Use**, so it can't confirm a purchase or an upgrade by accident. |
 | **Snack Pack** screen (a wooden table with the pack on it, then a green **Continue**) | Seen in the game (Battle Bake after a battle, Star Bonus pack): the bot taps the pack open and presses **Continue**, again if another reward follows. It starts 1.5 seconds after the battle, and does the same at start-up, so a reward waiting at login doesn't block the bot. Magic Snacks are never activated by the bot; the game activates them by itself when their timer runs out. |
-| **Town Hall 19** (four looks: standard, Barbarian Hall, Archer Hall, Wizard Hall) | Attacks still work: if the Town Hall isn't recognised (a weak, doubtful match counts as not recognised), the bot aims at the middle of the base. The screen is saved to `runtime/logs/th_unknown/` (at most one every 10 minutes) so a TH19 picture can be added. |
+| **Town Hall 19** (four looks: standard, Barbarian Hall, Archer Hall, Wizard Hall) | All four are recognised, and the attack is aimed at the Town Hall. If a Town Hall isn't recognised (hidden behind something, a new look, or a weak match), the bot aims at the middle of the base. The screen is then saved to `runtime/logs/th_unknown/` (at most one every 10 minutes) so a picture can be added. |
 | **Heroic Spell**, **Squads** and any other new card | **50% Loot Maxxing** plays every card in the battle bar that still has a count, even ones it has no picture for: troop and Squad cards go round the three sides, spell cards go on the heroes' path. With a picture in `runtime/templates/tabs/` (see the README in that folder) the Heroic Spell is placed like Rage. The other strategies play such cards after their own moves: troop cards with the other troops, spell cards on the troops' path. |
 | **Welcome Back Chief!** window at login (*"While you were away… Your Village was Attacked"*, only an **Okay** button) | Seen in the game: the bot recognises the window by its title and taps **Okay**. Before, it waited 90 seconds and relaunched the game. |
 | **Battle bar that scrolls** (an army with 13 or more cards: the last ones sit beyond the right edge behind a small arrow) | Seen in the game: the bot scrolls through every page of the bar and plays every card on it, troops, heroes, siege machines and spells, then scrolls back. Outside 50% Loot Maxxing it looks again about every 20 seconds while the battle runs. |
@@ -336,7 +336,7 @@ MEmu on Windows is the recommended and most tested one. BlueStacks 5, LDPlayer 9
 Everything that spends resources is off until you turn it on. The bot never taps an unknown **Okay** or **Use**, so it can't confirm a purchase or an upgrade by accident.
 
 **Does it work with Town Hall 19?**
-It was prepared for it, but it has not yet been tested on a Town Hall 19 village. See [Game updates](#game-updates).
+Yes. All four looks of Town Hall 19 are recognised since 2.1.27, both in attacks and in your own village. See [Game updates](#game-updates).
 
 **Does the game have to be in English?**
 Yes. The bot reads English text on the game's buttons. The app itself can be shown in 14 languages.

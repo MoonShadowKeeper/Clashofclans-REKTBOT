@@ -17,7 +17,7 @@ body:
     attributes:
       label: Clash Rekt Bot version
       description: Shown in the sidebar, under the name.
-      placeholder: 2.1.26
+      placeholder: 2.1.27
     validations:
       required: true
 

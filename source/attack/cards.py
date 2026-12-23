@@ -118,7 +118,8 @@ def _log(msg):
 def reset():
     """Before every attack."""
     _s.update(t0=None, th=None, side=None, centre=None, queue=[], last_scan=0.0, queued={}, cast_on={},
-              active=True, dead=set(), fails={}, page=0, where={}, at_start=True, patch={}, blind={})
+              active=True, dead=set(), fails={}, page=0, where={}, at_start=True, patch={}, blind={},
+              bar_end=None, shot=None, far=0)
 
 
 def _in_battle(vision):
@@ -206,15 +207,36 @@ def _sideways(p, axis_from, axis_to, px):
     return p[0] - dy / d * px, p[1] + dx / d * px
 
 
-def _safe(p):
-    """A point not on a button or the troop bar (moved towards the middle of the map if needed)."""
+def _safe(p, around=0):
+    """A point not on a button or the troop bar (moved towards the middle of the map if needed).
+    `around`: the taps are spread this far round it, so that area must be free too."""
     from attack.attacklogic import tap_is_safe
     q = (int(p[0]), int(p[1]))
     for _ in range(8):
-        if tap_is_safe(q):
+        if all(tap_is_safe((q[0] + dx, q[1] + dy)) for dx in {-around, around} for dy in {-around, around}):
             return q
         q = tuple(int(v) for v in _towards(q, MAP_CENTRE, 40))
     return q
+
+
+def _path(centre, th):
+    """The way the army takes: from the drop to the Town Hall and, when that stands near the edge, on to
+    the middle of the base. FIX (23 Dec): the path ended at the Town Hall; with one at the edge every Rage
+    and Freeze would have stayed there while the troops flew on."""
+    from attack.attacklogic import BASE_CENTRE
+    if math.dist(centre, th) < 0.8 * math.dist(centre, BASE_CENTRE):
+        return [centre, th, BASE_CENTRE]
+    return [centre, th]
+
+
+def _along(path, px):
+    """(point, segment start, segment end) `px` pixels along `path`."""
+    for a, b in zip(path, path[1:]):
+        d = math.dist(a, b)
+        if (px <= d or b is path[-1]) and d > 0:
+            return _lerp(a, b, min(1.0, px / d)), a, b
+        px -= d
+    return path[-1], path[0], path[-1]
 
 
 def spell_target(vision, name, copy_index=0, when=None):
@@ -223,18 +245,19 @@ def spell_target(vision, name, copy_index=0, when=None):
     kind, _first, _gap, depth = spell_plan(name)
     when = time.time() if when is None else when
     progress = max(0.05, min(0.85, (when - _s['t0']) / REACH_SECONDS))
-    front = _lerp(centre, th, progress)
+    path = _path(centre, th)
+    length = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+    front = length * progress                    # px along the path
     if kind == 'core':
         ring = [(0, 0), (35, 0), (-35, 0), (0, 30), (0, -30)]
         dx, dy = ring[copy_index % len(ring)]
         return _safe((th[0] + dx, th[1] + dy))
     if kind == 'entry':
-        p = _towards(centre, th, depth)
+        front = min(depth, length * 0.9)
     elif kind == 'ahead':
-        p = _towards(front, th, depth)
-    else:
-        p = front
-    return _safe(_sideways(p, centre, th, SIDE_SPREAD[copy_index % len(SIDE_SPREAD)]))
+        front += min(depth, (length - front) * 0.9)
+    p, a, b = _along(path, front)
+    return _safe(_sideways(p, a, b, SIDE_SPREAD[copy_index % len(SIDE_SPREAD)]))
 
 
 def queue_spell(name, count, card=None, first=None):
@@ -281,6 +304,9 @@ def _page_cards(vision, frame=None):
     return tabs, unknown
 
 
+BAR_END_SECONDS = 15        # a card can still be added later: then the bar is tried again
+
+
 def _go(vision, target):
     """Show bar page `target` (0 = the start). Each page is one measured swipe (attacklogic.scroll_bar);
     the page shown is remembered, so no swipe is spent when the bar is already there (a swipe plus
@@ -297,9 +323,18 @@ def _go(vision, target):
         _s['page'] = 0
         _s['at_start'] = True
     while _s['page'] < target:
+        # FIX (23 Dec, live): every look for a card that was gone swiped a bar that has only one page
+        # (4 s each, up to four times), and no troop went in meanwhile. The end is remembered for a while.
+        end = _s.get('bar_end')
+        if end and end[0] == _s['page'] and time.time() < end[1]:
+            return False
         if not scroll_bar(vision):
+            # a page further right was seen in this battle: the swipe was lost, the bar does not end here
+            if _s['page'] >= _s.get('far', 0):
+                _s['bar_end'] = (_s['page'], time.time() + BAR_END_SECONDS)
             return False
         _s['page'] += 1
+        _s['far'] = max(_s.get('far', 0), _s['page'])
         _s['at_start'] = False
     return _s['page'] == target
 
@@ -309,7 +344,9 @@ def _rewind(vision):
 
 
 def _count(vision, pos, frame=None):
-    n = vision.read_troop_count((int(pos[0]), CARD_Y), vision.grab() if frame is None else frame)
+    # the small bar (80 %) sits lower: its cards are read on the row they were found on
+    row = int(pos[1]) if getattr(vision, 'use_smallest_troop_bar_size', False) and pos[1] > 700 else CARD_Y
+    n = vision.read_troop_count((int(pos[0]), row), vision.grab() if frame is None else frame)
     return int(n) if n and n > 0 else 0
 
 
@@ -419,27 +456,27 @@ def _drop_points(side, centre, role, n):
     return _safe_points(side, centre, ROLE_WIDTH.get(role, 280), max(1, min(int(n), 40)))
 
 
-def drop_troops(vision, cards, label='still in the bar', page=0):
+def drop_troops(vision, cards, label='still in the bar', page=0, frame=None):
     """Drop troop cards [(name, pos, count)] by role: tanks first, support and healers last. A card
-    whose count does not go down (the spot was refused) is tried on the other sides."""
+    whose count does not go down (the spot was refused) is tried on the other sides. `frame`: a
+    screenshot taken just now."""
     from attack.attacklogic import THREE_SIDES, closest_point_on_line_with_margin, deploy_troop
     th, side, centre = _context(vision)
     others = [s for s in THREE_SIDES if s is not side]
     by_role = {}
     for name, pos, n in cards:
         by_role.setdefault(troop_role(name) if name else 'melee', []).append((name, pos, n))
-    played = 0
-    frame = None                                 # the last screenshot, also used for the next check
+    played = 0                                   # `frame`: the last screenshot, also used for the next check
     for role in ROLE_ORDER:
         group = by_role.get(role, [])
         for name, pos, n in group:
-            if page == 0 and tick(vision):       # spells do not wait for the leftovers
-                frame = None
+            if page == 0 and played and tick(vision, frame, limit=1):    # spells and leftovers take turns
+                frame = _s.get('shot')
             frame = vision.grab() if frame is None else frame
-            with still(vision, frame):
-                running = _in_battle(vision)
-            if not running:                      # FIX (20 Dec, live): drops went on the victory screen
-                return played
+            # FIX (20 Dec, live): drops went on the victory screen. FIX (23 Dec, review): and on a "Pick a
+            # Reward!" window; the count then stayed the same and the card was given up for the battle.
+            if not _ready(vision, frame):
+                return played                    # the next look at the bar plays the rest
             spot = centre if role not in ('wall_breaker',) else closest_point_on_line_with_margin(th, side, 40)
             print(f'[DEPLOY] {n}x {(name or "card without a picture").replace("troop_", "").replace("event_", "")}'
                   f' ({role}) {label}')
@@ -455,6 +492,8 @@ def drop_troops(vision, cards, label='still in the bar', page=0):
                 before, left = left, _count(vision, pos, frame)
                 if not left:
                     break
+                if not _ready(vision, frame):
+                    return played
                 if left >= before:
                     # FIX (20 Dec, live): a count that does not go down is a misread or a card the game
                     # refuses; tapping it every scan left a used card selected ("Select a different
@@ -562,9 +601,10 @@ def _find_card(vision, entry, frame):
     def show(page):
         """The screenshot of bar page `page` (a new one only when the bar had to move), or None."""
         nonlocal frame
-        was = (_s['page'], _s.get('at_start'))
+        was, end = (_s['page'], _s.get('at_start')), _s.get('bar_end')
         if not _go(vision, page):
-            frame = vision.grab()
+            if (_s['page'], _s.get('at_start')) != was or _s.get('bar_end') is not end:
+                frame = vision.grab()            # the bar was touched
             return None
         if (_s['page'], _s.get('at_start')) != was:
             frame = vision.grab()
@@ -614,19 +654,21 @@ def _give_up(key):
     _s['queued'][key] = max(0, _s['queued'].get(key, 0) - len(left))
 
 
-def tick(vision, frame=None):
+def tick(vision, frame=None, limit=None):
     """Cast every queued spell that is due (call often while the battle runs; it costs nothing when none
     is). Leaves the bar on its first page. True when something was tapped.
 
-    FIX (23 Dec, forum): one screenshot per spell now, used for every check of that cast."""
+    FIX (23 Dec, forum): one screenshot per spell now, used for every check of that cast.
+    `limit`: at most this many casts. While the army goes in, spells and troops take turns: on a slow PC
+    the next spell was always due by then, and the siege machine came 20-35 s after the troops."""
     if not _s['active'] or not overdue():
         return False
     frame = vision.grab() if frame is None else frame
     taken = time.time()
     if not _ready(vision, frame):
         return False
-    done, tries = False, {}
-    while True:
+    done, tries, casts = False, {}, 0
+    while limit is None or casts < limit:
         now = time.time()
         # at most twice each: the second time for the copies in the spell's other slot
         due = sorted((e for e in _s['queue'] if e['due'] <= now and tries.get(e['key'], 0) < 2),
@@ -666,6 +708,7 @@ def tick(vision, frame=None):
             slot = int(pos[0]) // 60
             _s['blind'][slot] = _s['blind'].get(slot, 0) + 1
         done = True
+        casts += 1
         tap(int(pos[0]), int(pos[1]))
         time.sleep(0.25)
         # no more taps than this slot holds: the other copies are in the second slot (the next round)
@@ -675,6 +718,8 @@ def tick(vision, frame=None):
         time.sleep(0.35)
         frame, taken = vision.grab(), time.time()
         after = 0 if blind else _count(vision, pos, frame)
+        if after > before:                                   # a number never goes up: misread, so it was used
+            after = max(0, before - len(points))
         kind = spell_plan(name)[0]
         if after >= before:
             # the spell was not used (card not selected, or the spot refused): try once more in a few
@@ -708,15 +753,18 @@ def tick(vision, frame=None):
                  f'{time.time() - _s["t0"]:.0f} s after the troops')
         if not _ready(vision, frame):
             break
+    moved = _s['page'] != 0 or not _s.get('at_start')
     _go(vision, 0)                                       # back to the first page
+    _s['shot'] = None if moved else frame                # still what the screen shows
     return done
 
 
 def wait(vision, seconds):
-    """Wait `seconds`, casting the spells that come due meanwhile. True when one was cast."""
+    """Wait `seconds` between two steps of an attack, casting a spell that comes due meanwhile (one at a
+    time: the next step does not wait for all of them). True when one was cast."""
     until, done = time.time() + seconds, False
     while True:
-        done = tick(vision) or done
+        done = tick(vision, limit=1) or done
         left = until - time.time()
         if left <= 0:
             return done
@@ -738,6 +786,7 @@ def claim_reward(vision):
         return False
     print('[BATTLE] Claiming In-Battle rewards')
     time.sleep(2)
+    _s['bar_end'] = None                                     # a reward can add a card: look at every page again
     tap(*(fp.PICK_BATTLE_REWARD_TAP if pick else fp.PICK_END_BATTLE_REWARD_TAP))
     time.sleep(3)
     return True

@@ -103,7 +103,7 @@ def run_attack(adb, vision, active_config=None):
         duke_point = closest_side_midpoint(th_pos, [FOUR_SIDES[duke_idx]])
         deploy_heroes(tabs, duke_point, duke_heroes)
 
-    cards.tick(v)
+    cards.tick(v, limit=1)
     tabs = cards.pick_waiting_reward(v, tabs)
 
     # 6) siege machine at hero point

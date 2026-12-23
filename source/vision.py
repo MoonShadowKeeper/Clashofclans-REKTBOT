@@ -21,6 +21,8 @@ from utils.runtime_paths import resolve_resource_path, app_root, bundle_root
 from fixed_points import crop
 
 TH_MIN_SCORE = 0.65
+TH_SURE_SCORE = 0.75          # no need to try the other levels (wrong places reach 0.63 at most)
+TH_CENTRE_BELOW = {'th19': 40}     # px from the picture (the roof) down to the middle of the building
 VISION_DEBUG = False
 ATTACK_DEBUG = False
 ARMY_DEBUG = False
@@ -190,8 +192,10 @@ class Vision:
                 _, max_val, _, _ = cv2.minMaxLoc(res)
                 if max_val < thr:
                     continue
-                multi_thr = max(0.88, max_val - 0.05)
-                ys, xs = np.where(res >= multi_thr)
+                # FIX (23 Dec, live): a card scoring 0.80-0.88 (selected, or the Clan Castle's with its badge)
+                # counted as gone, or as gone next to a used-up twin. No spell picture scores above 0.77 on
+                # another spell's card (378 battle screenshots), so both slots only need the usual 0.80.
+                ys, xs = np.where(res >= thr)
                 candidates = []
                 for x, y in zip(xs, ys):
                     score = float(res[y, x])
@@ -643,7 +647,12 @@ class Vision:
         best_score = 0
         best_pos = None
         best_name = None
-        for name, tpl in B.th_templates.items():
+        # FIX (23 Dec, 72 saved bases): Town Hall 19 had no picture, so 276 of 299 attacks were aimed at
+        # the base centre. th19.png to th19_4.png are its four looks. The newest level is tried first.
+        level = lambda name: int(''.join(filter(str.isdigit, name.split('_')[0])) or 0)
+        for name, tpl in sorted(B.th_templates.items(), key=lambda kv: (-level(kv[0]), kv[0])):
+            if best_score >= TH_SURE_SCORE:
+                break
             res = cv2.matchTemplate(screen, tpl['img'], cv2.TM_CCOEFF_NORMED)   # colour (BGR) match
             while True:
                 _, score, _, loc = cv2.minMaxLoc(res)
@@ -670,6 +679,8 @@ class Vision:
             B._save_unknown_th(screen)
             return None
         if best_pos:
+            best_name = best_name.split('_')[0]            # th19_2 is a look of th19, not another level
+            best_pos = (best_pos[0], best_pos[1] + TH_CENTRE_BELOW.get(best_name, 0))
             B.last_th_pos = best_pos
             B.last_th_name = best_name
             print(f'[ATTACK] TH accepted: {best_name} ({best_score:.2f})')
@@ -683,9 +694,9 @@ class Vision:
         return None
 
     def _save_unknown_th(A, screen):
-        """A Town Hall no template knows (TH19 from the Clash of Titans update, or a TH19 troop skin):
-        keep the scouting screen (at most one every 10 minutes) so a th19 template can be cut from it
-        (templates/townhall/th19*.png). The attack still runs, aimed at the base centre."""
+        """A Town Hall no template knows (a new level or a new look): keep the scouting screen (at most
+        one every 10 minutes) so a picture can be cut from it (templates/townhall/th<level>_<look>.png,
+        the roof only). The attack still runs, aimed at the base centre."""
         now = time.time()
         if now - getattr(A, '_last_unknown_th', 0) < 600:
             return
@@ -695,7 +706,7 @@ class Vision:
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, f"th_unknown_{time.strftime('%Y-%m-%d_%H-%M-%S')}.png")
             cv2.imwrite(path, screen)
-            print(f'[VISION] Unknown Town Hall (new TH19?) - screen saved to {path} for a template')
+            print(f'[VISION] Unknown Town Hall (hidden, or a new look?) - screen saved to {path} for a template')
         except Exception:
             pass
 
@@ -1129,7 +1140,9 @@ class Vision:
         boxes = []
         for c in contours:
             x, y, w, h = cv2.boundingRect(c)
-            if h > 12 and w > 4:
+            # FIX (23 Dec, live): the white outline of a selected card runs the whole height of the box
+            # and was read as a 1 ("x1" as 11, "x4" as 41), so a cast looked like it had failed
+            if h > 12 and w > 4 and h < 0.85 * mask.shape[0]:
                 boxes.append((x, y, w, h))
         boxes.sort(key=lambda b: b[0])
         text = ''

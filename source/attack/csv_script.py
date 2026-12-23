@@ -591,6 +591,16 @@ class CsvAttack:
             return
         key = group['key']
         time.sleep(0.3)
+        # FIX (23 Dec): with a "Pick a Reward!" window just opened over the bar the spell looked unused, and
+        # the second try tapped on that window. The window is closed first now.
+        frame = self.v.grab()
+        with cards.still(self.v, frame):
+            claimed = cards.claim_reward(self.v)
+        if claimed:
+            self.read_bar()
+            self._bar_checked = time.time()
+            if key not in self.tabs:             # used up
+                return
         slots = self._spell_slots(key)
         missed = len(group['points']) - (group['have'] - sum(n or 0 for _p, n in slots))
         if missed <= 0:

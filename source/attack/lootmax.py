@@ -441,7 +441,8 @@ def run_attack(adb, vision, active_config=None):
                                     log_prefix='LOOTMAX')
     del _drop_log[:]
     # the Town Hall of this base only: get_townhall_pos falls back to the previous base's position
-    th = vision.find_townhall() or MAP_CENTRE
+    from attack.cards import _safe
+    th = _safe(vision.find_townhall() or MAP_CENTRE, around=50)       # room for the spread of the spells
     try:
         unknown = find_unknown_cards(vision, tabs, vision.grab()) if cfg.get('LOOTMAX_USE_UNKNOWN', True) else []
     except Exception as e:                       # never let this extra stop the attack

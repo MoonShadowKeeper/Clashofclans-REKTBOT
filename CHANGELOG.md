@@ -6,6 +6,22 @@ Under *Fixed*, an entry usually names the problem that was fixed. The newest ver
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.27] - 2026-12-23
+
+### Added
+- Town Hall 19 is recognised, in all four looks. Until now the bot had no picture of it and aimed at the middle of the base.
+
+### Changed
+- Troops and spells take turns while the army goes in, so the last troops no longer wait for the spells. Some later spells come a few seconds later than before.
+- With a Town Hall near the edge of the base, spells such as Rage and Freeze go on towards the middle with the troops.
+
+### Fixed
+- The last troops could stay in the bar when a "Pick a Reward!" window opened while they were going in.
+- A spell card that was selected, or the Clan Castle's copy of a spell, could be misread: a used spell was cast again, or a spell counted as gone.
+- The bot swiped the troop bar again and again to look for more cards when there were none, and dropped nothing meanwhile.
+- Custom Scripts tried a spell again on top of a "Pick a Reward!" window that had just opened.
+- The zoom check did not work on a Town Hall 19 village.
+
 ## [2.1.26] - 2026-12-23
 
 ### Added
@@ -278,6 +294,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Installers for Windows, macOS and Linux.
 - More reliable: reconnects when the emulator drops, restarts a frozen emulator, Stop is instant and safe.
 
+[2.1.27]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.27
 [2.1.26]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.26
 [2.1.25]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.25
 [2.1.24]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.24
