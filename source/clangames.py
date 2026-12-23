@@ -20,14 +20,30 @@ CG_EDIT_SCROLL_SETTLE_SECONDS = 0.9
 CG_EDIT_POST_REMOVE_SETTLE_SECONDS = 0.6
 CG_EDIT_EXTRA_REMOVALS = 40              # until the wanted troop fits: 30 archers for one Golem
 CG_NOT_RUNNING_RECHECK_SECONDS = 1800
+# FIX (23 Dec, issue 19 "it selects some different stuff"): challenges are read tile by tile. One picture
+# had to fit 0.94 anywhere on the page, but right tiles score 0.86 to 1.0 (measured live), and with nothing
+# recognised the bot started any tile, Builder Base ones too, only to throw it away.
+CG_ONLY_REST_SECONDS = 600                # the wait after throwing a challenge away is 10 minutes
+CG_THROW_AWAY_SECONDS = 1800
+CG_TILE_XS = (603, 796, 989, 1183)
+CG_TILE_HEIGHT = (180, 235)
+CG_TILE_SCORE = 0.80                     # best other picture on a right tile: 0.83, with the right one at 0.94+
+CG_TILE_MARGIN = 0.05                    # and this much better than the next kind of challenge
 EVENTS_BUTTON_REGION = (200, 770, 860, 900)   # the calendar in the bar along the bottom
 EVENTS_WINDOW_REGION = (240, 110, 1360, 860)
 EVENTS_CLOSE = (1320, 66)
+EVENTS_TITLE_REGION = (650, 30, 950, 105)
 EVENTS_SWIPE = (800, 700, 800, 350, 500)
 # FIX: the attack strategies never deploy Clan Castle troops, so a requested super troop is never
 # used and a cgsuper_* challenge can only end by timing out, blocking every other challenge. After
 # this many attack cycles on the same one it is trashed and skipped for the rest of the session.
 CG_SUPER_MAX_CYCLES = 6
+_THROWN = {}                             # {account: when a challenge was started only to be thrown away}
+
+
+def _account_name():
+    from smart.economy import _account
+    return _account()[0]
 
 
 class ClanGames:
@@ -76,6 +92,25 @@ class ClanGames:
         self._not_opened = 0           # tries in a row
         self._restores = {}            # {account: its slot8_restore} while another account plays
         self._already_in_army = None   # challenge whose troop the player's own army has
+        self.state = None              # after run(): 'active', 'cooldown', 'none', 'finished', 'not_running'
+        self.only_done = set()         # accounts with nothing left to do ("Only play for Clan Games")
+        self._waits = {}               # {account: when a challenge can be started there again}
+        self._closed = {}              # {account: [times Clan Games were not in the Events window, since]}
+        self._why = ''                 # why nothing can be played now
+        self._again = 0                # looks in a row that ended without knowing
+
+    @property
+    def _throw_away(self):
+        """This account's running challenge was only started to be thrown away. Kept outside the object:
+        the main loop makes a new one after an error. Old ones are forgotten."""
+        return time.time() - _THROWN.get(_account_name(), 0.0) < CG_THROW_AWAY_SECONDS
+
+    @_throw_away.setter
+    def _throw_away(self, on):
+        if on:
+            _THROWN[_account_name()] = time.time()
+        else:
+            _THROWN.pop(_account_name(), None)
 
     def switch_account(self, last, now):
         """Each account has its own points and its own army to put back. FIX (23 Dec): the restore of one
@@ -84,7 +119,8 @@ class ClanGames:
         self.slot8_restore = self._restores.pop(now, None)
         self.cg_finished_for_session = False
         self._already_in_army = None
-        self._next_look, self._not_opened = 0.0, 0
+        self._next_look, self._not_opened, self._again = 0.0, 0, 0
+        self.state = None
 
     # ------------------------------------------------------------------ FIX: slot-8 army restore
     # With SELECTED_ARMY_SLOT == 8 ("Current Army") there is no saved recipe to re-select, so the
@@ -294,7 +330,13 @@ class ClanGames:
         if not button:
             return None
         tap(*button)
-        time.sleep(2.0)
+        # FIX (23 Dec): a window that was still opening looked like "Clan Games are not running"
+        end = time.time() + 10
+        while not v.match_template_region(EVENTS_TITLE_REGION, 'events_title', 0.8):
+            if time.time() >= end:
+                return None
+            time.sleep(0.5)
+        time.sleep(1.5)
         card = False
         for page in range(3):
             if page:
@@ -312,38 +354,92 @@ class ClanGames:
                 tap(*opened)
                 time.sleep(3)
                 return True
+        seen = v.match_template_region(EVENTS_TITLE_REGION, 'events_title', 0.8)
         tap(*EVENTS_CLOSE)
         time.sleep(1.0)
-        return None if card else False
+        return None if card or not seen else False
+
+    def _shown(self, seconds=10.0):
+        """What the Clan Games window shows once it is there: 'cooldown', 'busy' (a challenge runs),
+        'list' (none runs), None when it did not show in time."""
+        end = time.time() + seconds
+        while True:
+            if self._find_ui('ui_cooldown'):
+                return 'cooldown'
+            if self._busy():
+                return 'busy'
+            if self._failed() or self._is_cg_finished() or self._read_tiles():
+                return 'list'
+            if time.time() >= end:
+                return None
+            time.sleep(0.5)
+
+    def _just_completed(self):
+        """A completed challenge stays yellow with a green check for a moment after the window opened,
+        then its points are added. True once it is gone."""
+        hsv = cv2.cvtColor(self.vision.grab()[205:285, 650:725], cv2.COLOR_BGR2HSV)
+        green = (hsv[..., 0] > 38) & (hsv[..., 0] < 62) & (hsv[..., 1] > 150) & (hsv[..., 2] > 150)
+        if float(green.mean()) < 0.1:
+            return False
+        end = time.time() + 6
+        while time.time() < end:
+            time.sleep(0.7)
+            if not self._busy():
+                print('[CLAN GAME]Challenge completed')
+                time.sleep(1.5)
+                return True
+        return False
 
     def run(self):
         if self.cg_finished_for_session or time.time() < self._next_look:
             return None
+        self.state = None
         opened = self._open_from_events()
         if not opened:
             start_pos = self.vision.find_clan_games_start_scaled()
             if not start_pos:
                 self._not_opened += 1
-                why = 'not running now' if opened is False else 'could not be opened'
+                self._why = 'not running now' if opened is False else 'could not be opened'
                 later = ''
                 if self._not_opened >= 2:        # one miss can be a slow window: look again next time
-                    self._next_look = time.time() + CG_NOT_RUNNING_RECHECK_SECONDS
-                    later = f', next look in {CG_NOT_RUNNING_RECHECK_SECONDS // 60} min'
-                print(f'[CLAN GAME]Clan Games: {why}{later}')
+                    recheck = (CG_ONLY_REST_SECONDS if self.active_config.get('CG_ONLY', False)
+                               else CG_NOT_RUNNING_RECHECK_SECONDS)
+                    self._next_look = time.time() + recheck
+                    later = f', next look in {recheck // 60} min'
+                print(f'[CLAN GAME]Clan Games: {self._why}{later}')
+                if opened is False:
+                    # "Only play for Clan Games" stops on this: seen three times, over some minutes
+                    seen = self._closed.setdefault(_account_name(), [0, time.time()])
+                    seen[0] += 1
+                    if seen[0] >= 3 and time.time() - seen[1] >= CG_ONLY_REST_SECONDS / 2:
+                        self.state = 'not_running'
                 return None
             tap(*start_pos)
             time.sleep(3)
         self._not_opened = 0
-        if self._find_ui('ui_cooldown'):
-            print('[CLAN GAME]Cooldown active')
+        shown = self._shown()
+        if shown is None:
+            self._why = 'the window did not show'
+            print('[CLAN GAME]The Clan Games window did not show, trying again next time')
             self._close()
             return None
-        if self._busy():
+        self._closed.pop(_account_name(), None)
+        if shown == 'cooldown':
+            print('[CLAN GAME]Cooldown active')
+            self.state, self._throw_away = 'cooldown', False
+            self._close()
+            return None
+        if shown == 'busy' and self._just_completed():
+            self._throw_away, shown = False, 'list'
+        if shown == 'busy':
             print('[CLAN GAME]Challenge in progress')
-            if self.cg_edit_challenge_unavailable:
+            self.state = 'active'
+            if self.cg_edit_challenge_unavailable or self._throw_away:
                 print('[CLAN GAME]Trashing unavailable challenge')
                 self.cg_edit_challenge_unavailable = False
-                self._trash_active_challenge()
+                # kept until the cooldown was seen; played by no one until then
+                self._throw_away = not self._trash_active_challenge()
+                self.state = 'cooldown'
                 self._close()
                 return None
             # Identify the currently-active challenge (threshold 0.5)
@@ -370,6 +466,7 @@ class ClanGames:
                     self.cached_cg_super = None
                     self.cg_super_selected = False
                     self._trash_active_challenge()
+                    self.state = 'cooldown'
                     self._close()
                     return None
                 self.cached_cg_super = request_key
@@ -396,12 +493,13 @@ class ClanGames:
                     print('[CLAN GAMES]Active challenge not matched at threshold (no cache update)')
             self._close()
             return None
+        self._throw_away = False                 # nothing is running
         failed_btn = self._failed()
         if failed_btn:
             print('[CLAN GAME]Challenge failed')
             tap(*failed_btn)
             time.sleep(1)
-            trash_btn = self._find_ui('ui_trash')
+            trash_btn = self._wait_ui('ui_trash')
             if trash_btn:
                 print('[CLAN GAME]Removing failed challenge')
                 tap(*trash_btn)
@@ -410,6 +508,7 @@ class ClanGames:
         if self._is_cg_finished():
             self.cg_finished_for_session = True
             print('[CLAN GAME]ClanGames finished, skipping')
+            self.state = 'finished'
             self._close()
             return None
         challenges = self._find_challenges()
@@ -435,33 +534,89 @@ class ClanGames:
             print(f'[CLAN GAME]Starting {self._clean_template_name(name)}')
             tap(*start_pos)
             time.sleep(0.5)
-            start_btn = self._find_ui('ui_start')
+            start_btn = self._wait_ui('ui_start')
             if start_btn:
                 tap(*start_btn)
                 time.sleep(0.5)
+                self.state = 'active'
+            else:
+                self._why = 'the Start button did not show'
+                print('[CLAN GAME]The Start button did not show, trying again next time')
+                self.cached_cg_super = self.cached_cg_edit_challenge = None
             self._close()
             return None
         print('[CLAN GAME]No suitable challenges, trashing challenge')
-        challenge_btn = self._find_ui('ui_challenge')
+        self.state = 'cooldown'
+        # a Builder Base challenge first: this bot plays Clan Games at home, so it is no loss
+        spare = sorted(self._read_tiles(), key=lambda t: t['kind'] != 'bb')
+        spare = [t for t in spare if t['kind'] in ('bb', 'home')]
+        challenge_btn = spare[0]['pos'] if spare else self._find_ui('ui_challenge')
         if challenge_btn:
             tap(*challenge_btn)
             time.sleep(0.5)
-            start_btn = self._find_ui('ui_start')
+            start_btn = self._wait_ui('ui_start')
             if start_btn:
                 tap(*start_btn)
+                self._throw_away = True          # until it is gone, never play it
+                self.cached_cg_super = self.cached_cg_edit_challenge = None
                 time.sleep(2)
-            trash_btn = self._find_ui('ui_trash')
-            if trash_btn:
-                print('[CLAN GAME]Trashing challenge')
-                tap(*trash_btn)
-                time.sleep(0.5)
-                okay_btn = self._find_ui('ui_okay')
-                if okay_btn:
-                    tap(*okay_btn)
-                    time.sleep(0.5)
-                self._safety_retrash_active_challenge_once()
+                if self._press_trash():
+                    print('[CLAN GAME]Challenge trashed')
+                    self._throw_away = False     # otherwise the next look throws it away
         self._close()
         return None
+
+    def only_gate(self, cfg, pause_if_needed=None):
+        """ "Only play for Clan Games", after run(): None attack now, 'AGAIN' look once more, or a gate."""
+        from smart.economy import _account
+        if self.state == 'active':
+            self._again = 0
+            return None
+        name, accounts = _account()
+        if self.cg_finished_for_session or self.state == 'not_running':
+            self.only_done.add(name)
+            why = 'your points are full' if self.cg_finished_for_session else 'Clan Games are not running'
+            if cfg.get('MULTI_VILLAGE_ENABLED') and not set(accounts) <= self.only_done:
+                print(f'[CLAN GAME]Only Clan Games: {why}, switching to the next account')
+                return 'PROFILE_SWITCH'
+            print(f'[CLAN GAME]Only Clan Games: {why}, nothing left to do')
+            return 'STOP_BOT'
+        if self.state is None and self._again < 2 and time.time() >= self._next_look:
+            self._again += 1                     # not known yet: look again before resting
+            return 'AGAIN'
+        self._again = 0
+        now = time.time()
+        self._waits[name] = now + CG_ONLY_REST_SECONDS
+        if cfg.get('MULTI_VILLAGE_ENABLED'):
+            others = [a for a in accounts if a != name and a not in self.only_done]
+            if any(self._waits.get(a, 0.0) <= now for a in others):
+                print('[CLAN GAME]Only Clan Games: nothing to play here now, switching to the next account')
+                return 'PROFILE_SWITCH'
+        import scheduler
+        why = 'No Clan Games challenge can be started now'
+        if self.state is None and self._why:
+            why = f'Clan Games: {self._why}'
+        soonest = min([self._waits[name]] + [t for a, t in self._waits.items()
+                                             if a in accounts and a not in self.only_done])
+        rest = max(60, soonest - now)
+        ok = scheduler._idle(int(rest), why, pause_if_needed)
+        return 'RECOVERY' if ok else 'END_CONDITION'
+
+    def _press_trash(self):
+        """In the open panel of the running challenge: Trash, then Okay. True only when the cooldown that
+        follows was seen. FIX (23 Dec): each button was looked for once, too early on a slow PC, and a
+        window that was still open passed for "no challenge is running"."""
+        trash_btn = self._wait_ui('ui_trash')
+        if not trash_btn:
+            print('[CLAN GAME]Trash button not found on the active challenge')
+            return False
+        tap(*trash_btn)
+        time.sleep(0.6)
+        okay_btn = self._wait_ui('ui_okay', 5.0)
+        if okay_btn:
+            tap(*okay_btn)
+            time.sleep(0.6)
+        return bool(self._wait_ui('ui_cooldown', 5.0))
 
     def _trash_active_challenge(self):
         # Open the active challenge and trash it (the original's "unavailable challenge" sequence).
@@ -472,25 +627,17 @@ class ClanGames:
         # ignored, and the tile still reads as busy for ~0.5 s after Okay, so wait for each step
         # before the original's one-shot retry (which otherwise dismissed the dialog it opened).
         x1, y1, x2, y2 = fp.CLAN_GAMES_ACTIVE_REGION
-        challenge_btn = ((x1 + x2) // 2, (y1 + y2) // 2)
-        if challenge_btn:
-            tap(*challenge_btn)
+        for attempt in range(2):
+            tap((x1 + x2) // 2, (y1 + y2) // 2)
             time.sleep(1.0)
-            trash_btn = self._find_ui('ui_trash')
-            if trash_btn:
-                tap(*trash_btn)
-                time.sleep(1.0)
-                okay_btn = self._find_ui('ui_okay')
-                if okay_btn:
-                    tap(*okay_btn)
-                    time.sleep(1.5)
-                if self._busy():
-                    print('[CLAN GAME]Trash did not take, retrying once')
-                    self._safety_retrash_active_challenge_once()
-                else:
-                    print('[CLAN GAME]Challenge trashed')
-            else:
-                print('[CLAN GAME]Trash button not found on the active challenge')
+            if self._press_trash():
+                print('[CLAN GAME]Challenge trashed')
+                return True
+            if self._shown(3.0) != 'busy':       # another window, or already gone: the next look tells
+                break
+            print('[CLAN GAME]Trash did not take, retrying once' if not attempt
+                  else '[CLAN GAME]Trash did not take, trying again next time')
+        return False
 
     def _busy(self):
         # A challenge is "in progress" if the colour-test pixel area is yellow/orange.
@@ -567,15 +714,99 @@ class ClanGames:
             print(f'[CLAN DEBUG] {key} matched at {pos}')
         return pos
 
+    def _wait_ui(self, key, seconds=3.0):
+        """_find_ui, but the panel may still be opening (0.5 s was too short on a slow PC). A tap while
+        it still moves is ignored, so its place is read again a moment later."""
+        end = time.time() + seconds
+        while True:
+            pos = self._find_ui(key)
+            if pos:
+                time.sleep(0.4)
+                return self._find_ui(key) or pos
+            if time.time() >= end:
+                return None
+            time.sleep(0.3)
+
     def _is_cg_finished(self):
         pos = self.vision.match_template_region(fp.CLAN_GAMES_FINISHED_REGION, 'cg_finished', 0.85)
         return bool(pos)
+
+    def _read_tiles(self):
+        """Every whole challenge tile on the page: [{'kind': 'home' | 'bb' | 'active', 'name', 'score',
+        'points', 'pos'}]. A blue tile is a home village challenge, a dark teal one Builder Base."""
+        screen = self.vision.grab()
+        top, bottom = fp.CLAN_GAMES_REGION[1], fp.CLAN_GAMES_REGION[3]
+        pictures = dict(self.vision.cg_templates)
+        pictures.update(self.vision.cg_super_templates)
+        out = []
+        for x in CG_TILE_XS:
+            edge = cv2.cvtColor(screen[top:bottom, x + 5:x + 10], cv2.COLOR_BGR2HSV)[:, 2]
+            coloured = [int(p[1]) > 110 and int(p[2]) > 60 for p in edge] + [False]
+            for i in range(6, len(coloured) - 1):       # the frame has thin dark and white spots
+                if coloured[i] and not coloured[i - 1] and True in coloured[i - 6:i - 1]:
+                    coloured[i - 5:i] = [True] * 5
+            start = None
+            for i, on in enumerate(coloured):
+                if on and start is None:
+                    start = i
+                elif not on and start is not None:
+                    y, height = top + start, i - start
+                    hue, sat = (sorted(int(p[k]) for p in edge[start:i])[height // 2] for k in (0, 1))
+                    start = None
+                    if CG_TILE_HEIGHT[0] <= height <= CG_TILE_HEIGHT[1]:
+                        kind = 'active' if hue < 40 else 'bb' if sat > 190 else 'home'
+                        out.append(self._read_tile(screen, x, y, height, kind, pictures))
+        return out
+
+    def _read_tile(self, screen, x, y, height, kind, pictures):
+        tile = {'kind': kind, 'name': None, 'score': 0.0, 'points': 0, 'pos': (x + 82, y + height // 2)}
+        if kind != 'home':
+            return tile
+        crop = screen[max(0, y - 12):y + height + 8, max(0, x - 8):x + 176]
+        best = {}
+        for name, tpl in pictures.items():
+            img = tpl['img']
+            if img.shape[0] <= crop.shape[0] and img.shape[1] <= crop.shape[1]:
+                score = float(cv2.minMaxLoc(cv2.matchTemplate(crop, img, cv2.TM_CCOEFF_NORMED))[1])
+                family = self._normalize_cg_challenge_key(name)
+                if score > best.get(family, (0.0, ''))[0]:
+                    best[family] = (score, name)
+        ranked = sorted(best.values(), reverse=True)[:2]
+        if ranked and ranked[0][0] >= CG_TILE_SCORE and (
+                len(ranked) < 2 or ranked[0][0] - ranked[1][0] >= CG_TILE_MARGIN):
+            tile['score'], tile['name'] = ranked[0]
+            tile['points'] = self._tile_points(screen[y + height - 50:y + height - 12, x + 8:x + 130])
+        return tile
+
+    def _tile_points(self, crop):
+        """The points on the green strip of a tile (50 to 1000), 0 when they cannot be read."""
+        white = cv2.inRange(crop, (200, 200, 200), (255, 255, 255))
+        found = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+        text = ''
+        for x, y, w, h in sorted(cv2.boundingRect(c) for c in found):
+            if 16 <= h <= 30 and w >= 5:
+                glyph = cv2.threshold(cv2.resize(white[y:y + h, x:x + w], None, fx=2, fy=2), 128, 255,
+                                      cv2.THRESH_BINARY)[1]
+                glyph = cv2.copyMakeBorder(glyph, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=0)
+                text += self.vision.match_digit(glyph) or '?'
+        points = int(text) if text.isdigit() else 0
+        return points if 50 <= points <= 1000 and points % 10 == 0 else 0
 
     def _find_challenges(self):
         templates, super_templates = self._get_filtered_challenge_templates()
         if CG_DEBUG:
             print(f"[CLAN GAME] CG_TROOP_CHALLENGES = {self.active_config.get('CG_TROOP_CHALLENGES', False)}")
             print(f'[CLAN GAME] active_config keys: {list(self.active_config.keys())}')
+        tiles = self._read_tiles()
+        if tiles:
+            wanted = [t for t in tiles if t['kind'] == 'home' and t['name'] in templates]
+            if self.active_config.get('CG_TROOP_CHALLENGES', False):
+                wanted = [t for t in tiles if t['kind'] == 'home' and t['name'] in super_templates] or wanted
+            wanted.sort(key=lambda t: (t['points'], t['score']), reverse=True)
+            for t in wanted[:1]:
+                print(f"[CLAN GAME]{len(tiles)} challenges read, best: {self._clean_template_name(t['name'])}"
+                      + (f" for {t['points']} points" if t['points'] else ''))
+            return [(t['name'], t['pos'], t['score']) for t in wanted]
         if self.active_config.get('CG_TROOP_CHALLENGES', False):
             # Super-troop ("cgsuper_*") challenges are preferred (threshold 0.85)
             if CG_DEBUG:

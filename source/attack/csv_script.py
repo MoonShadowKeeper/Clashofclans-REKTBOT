@@ -286,6 +286,7 @@ class CsvAttack:
         self.depths = None
         self.outer_vectors = {}    # same vectors on the outer edges: fallback for refused taps
         self._bar_checked = 0.0
+        self._check_every = BAR_CHECK_SECONDS
         self._planned = False      # the spells the script does not drop itself are queued
         self._at = 0               # line of the script being run
         self._spell = None         # drops of one spell in a row: checked together, after the last one
@@ -294,31 +295,40 @@ class CsvAttack:
     # ---- setup
     def read_bar(self):
         before = dict(self.tabs)
-        self.tabs = self.v.detect_tabs()
+        frame = self.v.grab()                        # one screenshot for the cards and their numbers
+        with cards.still(self.v, frame):
+            self.tabs = self.v.detect_tabs()
         shifts = sorted(int(self.tabs[k][0]) - int(before[k][0]) for k in self.tabs if k in before)
         self._moved = shifts[len(shifts) // 2] if shifts else 0
         for hero in self.deployed_heroes:            # a hero on the map no longer looks like its card
             name = hero['name']
             if name not in self.tabs and name in before:
                 self.tabs[name] = (int(before[name][0]) + self._moved, before[name][1])
-        self.counts = read_battle_snapshot(self.v, self.tabs, prefixes=('troop_', 'event_', 'spell_'))
+        with cards.still(self.v, frame):
+            self.counts = read_battle_snapshot(self.v, self.tabs, prefixes=('troop_', 'event_', 'spell_'))
         self.last_tab = None
         self._siege_cache = None
 
     def _sync_bar(self, key=None):
         """Every few seconds, before a drop (of `key`) and while waiting: pick a reward that is waiting, and read the bar again when
         the cards moved. FIX (23 Dec): after a reward card the rest of the script tapped wrong cards."""
-        if self.dry_run or time.time() - self._bar_checked < BAR_CHECK_SECONDS:
+        if self.dry_run or time.time() - self._bar_checked < self._check_every:
             return
-        self._bar_checked = time.time()
         self._check_spell()
-        moved = cards.claim_reward(self.v)
+        begin = time.time()
+        frame = self.v.grab()
+        with cards.still(self.v, frame):
+            moved = claimed = cards.claim_reward(self.v)
         slots = (getattr(self.v, 'tab_matches', {}) or {}).get(key) or []
         if not moved and key in self.tabs and len(slots) < 2:      # its twin next to it is not a move
             x = int(self.tabs[key][0])
-            hit = cards._match_near(self.v, key, x)
+            hit = cards._match_near(self.v, key, x, frame)
             # not recognised (used up, or shown differently): it did not move as far as anyone can tell
             moved = hit is not None and abs(hit[0] - x) > CARD_MOVED_PX
+        self._bar_checked = time.time()
+        # a PC where a screenshot takes a second looks less often, so the script itself is not held up
+        if not claimed:                           # claiming waits 5 s, which says nothing about the PC
+            self._check_every = max(BAR_CHECK_SECONDS, 5 * (self._bar_checked - begin))
         if not moved:
             return
         self.read_bar()
@@ -489,6 +499,14 @@ class CsvAttack:
                 self.missing.add(troop)
                 print(f'[CSV] {troop} not in the troop bar, skipping its drops')
             return
+        if key.startswith('spell_') and not self._planned and not self.dry_run \
+                and cards.spell_plan(key)[0] != 'core':
+            # FIX (23 Dec): with an army that does not fit the script, its Rage went onto an empty field
+            # and the real troops came last. Such a spell is planned with the first troops instead.
+            if key not in self.missing:
+                self.missing.add(key)
+                print(f'[CSV] {key[6:]} waits for the first troops')
+            return
         vectors = [self.vectors[n] for n in vec_names if n in self.vectors]
         if not vectors:
             print(f'[CSV] DROP {troop}: vectors {values[0]} were not made')
@@ -498,7 +516,7 @@ class CsvAttack:
             point = self._point(vectors[0], idx[0])
             if point:
                 self._deploy_single(key, point)
-            self._sleep_ms(_pick(sleep_after))
+            self._sleep_ms(_pick(sleep_after), cast=True)
             return
         per_point, extra = divmod(qty, len(idx))
         if key.startswith('spell_') and not self.dry_run:
@@ -526,7 +544,7 @@ class CsvAttack:
             self._redeploy_refused(key, before - tapped, vec_names, idx)
         if key.startswith(('troop_', 'event_')):
             self._troops_are_in()
-        self._sleep_ms(_pick(sleep_after))
+        self._sleep_ms(_pick(sleep_after), cast=True)
 
     def _spell_slots(self, key):
         """[(position, copies)] of a spell: the army's own slot and the Clan Castle's. Copies is None
@@ -664,11 +682,14 @@ class CsvAttack:
             if delay_ms > 0:
                 time.sleep(delay_ms / 1000.0)
 
-    def _sleep_ms(self, ms):
+    def _sleep_ms(self, ms, cast=False):
+        """`cast`: planned spells may be cast meanwhile (another card is then selected)."""
         if ms <= 0 or self.dry_run:
             return
         deadline = time.time() + ms / 1000.0
         while time.time() < deadline:
+            if cast and ms >= 1000:
+                self._cast_due()
             time.sleep(min(0.5, max(0.0, deadline - time.time())))
 
     def wait(self, values):
@@ -678,12 +699,15 @@ class CsvAttack:
         if self.dry_run:
             return
         self._check_spell()
+        looked = 0.0
         deadline = time.time() + ms / 1000.0
         while time.time() < deadline:
-            if self.v.is_battle_end():
-                print('[CSV] Battle ended during WAIT, stopping script')
-                self.ended = True
-                return
+            if time.time() - looked >= self._check_every / 4:
+                if self.v.is_battle_end():
+                    print('[CSV] Battle ended during WAIT, stopping script')
+                    self.ended = True
+                    return
+                looked = time.time()
             self._sync_bar()
             self._cast_due()
             time.sleep(max(0.0, min(0.5, deadline - time.time())))
@@ -711,7 +735,10 @@ class CsvAttack:
         self._check_spell()
         if self.deployed_heroes and not self.dry_run and not self.ended:
             wait_before_retap(2.0)
-            retap_heroes(self.tabs, self.deployed_heroes)
+            self._bar_checked = 0.0               # look now: an open reward window would take the taps
+            self._sync_bar()
+            if not self.ended:
+                retap_heroes(self.tabs, self.deployed_heroes)
 
     def save_debug_image(self, path=None):
         frame = self.v.grab()

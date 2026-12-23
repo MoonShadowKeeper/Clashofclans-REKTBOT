@@ -249,8 +249,12 @@ def idle_gate(cfg, vision, full, pause_if_needed=None):
         _full['bb_unavailable'].discard(account)
         _full['accounts'].pop(account, None)
         return None
-    if cfg.get('UPGRADE_WALLS') and (vision.read_builders_free() or 0) > 0:
+    import forge
+    import walls
+    if cfg.get('UPGRADE_WALLS') and walls.any_left() and (vision.read_builders_free() or 0) > 0:
         return None                                # walls will take the overflow in a moment
+    if forge.craft_due(cfg):
+        return None                                # and so will the Forge
     multi = bool(cfg.get('MULTI_VILLAGE_ENABLED')) and len(accounts) > 1
     import builder_base
     bb = bool(cfg.get('BB_ATTACKS_ENABLED')) and account not in _full['bb_unavailable']
@@ -268,14 +272,13 @@ def idle_gate(cfg, vision, full, pause_if_needed=None):
             import main
             main.loot_full_confirmed_profiles.add(account)
             _full['bb_done'].discard(account)
-            if set(accounts) <= main.loot_full_confirmed_profiles:
-                print('[SMART] Every storage of every account is full: stopping ("Switch when storages are full")')
-                return 'STOP_BOT'
-            print('[SMART] Every storage is full: switching to the next account')
-            return 'PROFILE_SWITCH'
+            if not set(accounts) <= main.loot_full_confirmed_profiles:
+                print('[SMART] Every storage is full: switching to the next account')
+                return 'PROFILE_SWITCH'
+            main.loot_full_confirmed_profiles.clear()    # rest (issue 21: it stopped), then look again
         _full['accounts'][account] = now
         recent = {a for a, t in _full['accounts'].items() if now - t < FULL_MARK_SECONDS}
-        if not set(accounts) <= recent:
+        if not cfg.get('SWITCH_ON_LOOT_FULL') and not set(accounts) <= recent:
             _full['bb_done'].discard(account)
             print('[SMART] Every storage is full: switching to the next account')
             return 'PROFILE_SWITCH'

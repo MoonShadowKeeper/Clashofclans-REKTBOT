@@ -3,10 +3,10 @@ import random
 from attack.geometry import THREE_SIDES, FOUR_SIDES
 from attack.attacklogic import (wait, closest_side_index, closest_side_midpoint, read_battle_snapshot,
                                 deploy_troop, deploy_heroes, retap_heroes, deploy_event_troops_air,
-                                build_line_points, deploy_siege_if_present, deploy_dragon_spells,
-                                dump_remaining_spells_on_th, dump_remaining_troops,
+                                build_line_points, deploy_siege_if_present, plan_strategy_spells,
+                                dump_remaining_troops,
                                 closest_point_on_line_with_margin, set_attack_runtime_settings,
-                                wait_before_retap, get_troop_drop_width, redeploy_missing)
+                                hero_retap_delay, get_troop_drop_width, redeploy_missing)
 
 AIR_TROOP_WIDTH = 360
 DROP_SPEED = 0.5
@@ -67,8 +67,8 @@ def run_attack(adb, vision, active_config=None):
     # 1) main air troop line
     if 'troop_dragon' in tabs:
         deploy_troop(tabs['troop_dragon'], main_line_points[:main_count])
-        cards.started()                      # the spells are timed from here
         snapshot['troop_dragon'] = max(0, int(snapshot.get('troop_dragon', 0)) - int(main_count))
+    plan_strategy_spells(tabs, center, th_pos, snapshot)     # timed from here, whatever the rest takes
     wait(0.6)
 
     # 1b) FIX: Dragon Riders ride with the main line. They used to wait for the final dump, i.e. after
@@ -86,11 +86,11 @@ def run_attack(adb, vision, active_config=None):
     # 2b) whatever the game refused (taps inside the no-deploy zone): again, right away
     redeploy_missing(v, tabs, ['troop_dragon', 'troop_dragon_rider', 'troop_balloon'], side_line, center, width,
                      snapshot)
-    wait(0.8)
+    cards.wait(v, 0.4)
 
     # 3) event troops along the same side (centered on side midpoint)
     deploy_event_troops_air(tabs, v, side_line, snapshot_counts=snapshot)
-    wait(0.5)
+    cards.wait(v, 0.25)
 
     # 4) heroes at the point of the side closest to the TH (margin 0)
     hero_point = closest_point_on_line_with_margin(th_pos, side_line, 0)
@@ -103,17 +103,19 @@ def run_attack(adb, vision, active_config=None):
         duke_point = closest_side_midpoint(th_pos, [FOUR_SIDES[duke_idx]])
         deploy_heroes(tabs, duke_point, duke_heroes)
 
-    # 6) siege machine at hero point, then rage/freeze pattern toward TH
+    cards.tick(v)
+    tabs = cards.pick_waiting_reward(v, tabs)
+
+    # 6) siege machine at hero point
     deploy_siege_if_present(tabs, hero_point, v)
-    deploy_dragon_spells(tabs, center, th_pos, spell_counts=snapshot)
 
-    # 7) re-read spells and dump everything left on the Town Hall
-    spell_snapshot = read_battle_snapshot(v, tabs, prefixes=('spell_',), log_prefix=None)
-    dump_remaining_spells_on_th(v, tabs, th_pos, spell_counts=spell_snapshot)
-
-    # 8) hero abilities, leftovers, duke ability
-    wait_before_retap(1.0)
+    # 7) hero abilities, leftovers, duke ability (a spell whose number could not be read is planned by
+    # cards.play_bar after this)
+    tabs = cards.pick_waiting_reward(v, tabs)
+    cards.wait(v, hero_retap_delay(1.0))
+    tabs = cards.pick_waiting_reward(v, tabs)       # an open reward window would take the ability taps
     retap_heroes(tabs, main_heroes)
     dump_remaining_troops(tabs, v, side_line=side_line, center=center, troop_counts=snapshot, width=AIR_TROOP_WIDTH)
-    retap_heroes(tabs, duke_heroes)
+    if duke_heroes:
+        retap_heroes(cards.pick_waiting_reward(v, tabs), duke_heroes)
     print('=== DRAGON ATTACK FINISHED ===')

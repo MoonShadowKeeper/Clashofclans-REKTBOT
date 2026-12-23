@@ -6,6 +6,28 @@ Under *Fixed*, an entry usually names the problem that was fixed. The newest ver
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.26] - 2026-12-23
+
+### Added
+- **Only play for Clan Games** (Clan & Events → Clan Games, off by default): leaves out everything else and attacks only while a challenge is running.
+- **Collect Capital Gold from the Forge** and **Make Capital Gold from full storages** (Clan & Events → Clan Capital, both off by default). The second one spends gold, elixir or dark elixir that your upgrades and walls do not use.
+
+### Changed
+- When the storages of every account are full, the bot rests for 30 minutes and looks again. It used to stop.
+- Walls are upgraded before the bot switches accounts because the storages are full.
+- Removing obstacles no longer waits for a free builder: the game does not need one any more.
+- Log lines start with the time of day.
+
+### Fixed
+- Spells were still cast at the very end of a battle with the built-in E-Drag and Dragon strategies, and with every strategy on slower PCs. They are now planned before the first troop goes in and cast while the troops are being dropped.
+- Reading the troop bar takes about a fifth of the time it did.
+- A spell whose number could not be read was left in the bar.
+- A Custom Script that does not fit your army threw its Rage on an empty field and dropped the troops after that.
+- An open "Pick a Reward!" window held up spells and siege machines and took the taps meant for the hero abilities.
+- Clan Games: challenges were often not recognised, so the bot started any of them, also Builder Base ones, just to throw it away. It now reads every tile and takes the home village challenge with the most points it can play; only when it knows none of them does it throw one away, a Builder Base one first.
+- Clan Games: on slow PCs a challenge started only to be thrown away could stay and be played.
+- "No walls left to upgrade" was remembered for all accounts instead of for that one.
+
 ## [2.1.25] - 2026-12-23
 
 ### Added
@@ -256,6 +278,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Installers for Windows, macOS and Linux.
 - More reliable: reconnects when the emulator drops, restarts a frozen emulator, Stop is instant and safe.
 
+[2.1.26]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.26
 [2.1.25]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.25
 [2.1.24]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.24
 [2.1.23]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.23

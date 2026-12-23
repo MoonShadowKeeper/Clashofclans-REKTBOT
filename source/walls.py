@@ -26,8 +26,22 @@ WALL_LOOT_BAR_READY_THRESHOLD = 0.9
 # list. Storages then stay full, so the original searched the whole list (~2.5 min) before every
 # attack and found nothing. After a search finds no wall at all, skip the wall step for this long.
 WALL_NONE_RECHECK_SECONDS = 3600
-_no_walls_until = 0.0
 _no_walls_by_village = {}
+
+
+def _village_key(village='home'):
+    """FIX (23 Dec, issue 21): kept per account. One account without walls to upgrade stopped the wall
+    upgrades of every other account for an hour, again and again."""
+    try:
+        from smart.economy import _account
+        return village, _account()[0]
+    except Exception:
+        return village, None
+
+
+def any_left(village='home'):
+    """False while the last search of this account's wall list found no wall to upgrade."""
+    return time.time() >= _no_walls_by_village.get(_village_key(village), 0.0)
 SHARED_STATS = None          # set by farming: Builder Base walls count in the session stats too
 
 
@@ -420,7 +434,6 @@ def perform_wall_upgrade(adb, vision, stats, use_gold, use_elixir):
 def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None, village='home'):
     """Upgrade walls when the gold and/or elixir storage is 90 % full. village='bb' runs on the
     Builder Base (its Build menu has a Buildings tab of its own)."""
-    global _no_walls_until
     pause = pause_if_needed
     st = stats
     dev = adb
@@ -440,7 +453,7 @@ def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None, villa
 
         def close_menu():
             close_home_menu_and_reset(dev, v)
-    if time.time() < _no_walls_by_village.get(village, 0.0):
+    if not any_left(village):
         return None  # FIX: no upgradeable walls on the last search (logged then)
     print('[WALL]Checking loot for wall upgrades')
     if village == 'bb':
@@ -485,9 +498,7 @@ def upgrade_walls(adb, vision, stats=None, cfg=None, pause_if_needed=None, villa
             none_until = time.time() + WALL_NONE_RECHECK_SECONDS
             break
     if none_until:
-        _no_walls_by_village[village] = none_until
-        if village == 'home':
-            _no_walls_until = none_until
+        _no_walls_by_village[_village_key(village)] = none_until
         print('[WALL]No upgradeable walls, skipping wall upgrades until '
               + time.strftime('%H:%M', time.localtime(none_until)))
     close_menu()

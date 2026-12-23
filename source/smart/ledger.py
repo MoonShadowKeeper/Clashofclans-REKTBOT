@@ -195,7 +195,7 @@ def seed_from_logs():
         except OSError:
             continue
         for line in lines:
-            m = re.match(r'\[SEARCH\]G:(\d+) E:(\d+) D:(\d+)', line)
+            m = re.search(r'\[SEARCH\]G:(\d+) E:(\d+) D:(\d+)', line)
             if m:
                 new = [int(x) for x in m.groups()]
                 if new != offer:

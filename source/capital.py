@@ -110,8 +110,8 @@ def _on_raid_map(vision):
     return vision.match_template_region(TITLE_REGION, 'capital_attacking_raid', 0.8) is not None
 
 
-def _find_airship(vision, looks=3):
-    """(position, score) of the airship on the shore, position None below AIRSHIP_THRESHOLD.
+def _find_airship(vision, looks=3, keys=AIRSHIP_KEYS, threshold=AIRSHIP_THRESHOLD):
+    """(position, score) of the airship (or the pictures `keys`) on the shore, position None below `threshold`.
 
     FIX (20 Nov): one look right after the map drag missed it (the map still glides for a moment, and
     at this zoom the picture fits best at 105 %, a size that was not tried: 0.64 at 100 %, 0.89 at
@@ -119,7 +119,7 @@ def _find_airship(vision, looks=3):
     # UPDATE (9 Dec): sceneries reskin the airship; the dark scenery's is a small grey one (0.53 with
     # the usual picture, 0.81 with its own, tested live). Every airship picture is tried.
     imgs = []
-    for key in AIRSHIP_KEYS:
+    for key in keys:
         tpl = vision.templates.get(key)
         if tpl:
             img = tpl['img']
@@ -143,7 +143,7 @@ def _find_airship(vision, looks=3):
                 _mn, score, _ml, loc = cv2.minMaxLoc(res)
                 if score > best_score:
                     best, best_score = (loc[0] + tw // 2, loc[1] + th // 2), score
-        if best_score >= AIRSHIP_THRESHOLD:
+        if best_score >= threshold:
             return best, best_score
     return None, best_score
 

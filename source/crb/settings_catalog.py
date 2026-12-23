@@ -71,7 +71,7 @@
 #  Q17 SWITCH_ON_LOOT_FULL disables the VILLAGE_SWITCH_MINUTES spinbox (UI), but with
 #      SWITCH_ON_BUILDERS_BUSY the minutes are the MINIMUM play time before switching. Precedence in
 #      farming: SWITCH_ON_LOOT_FULL > SWITCH_ON_BUILDERS_BUSY > timer. With SWITCH_ON_LOOT_FULL the bot
-#      STOPS once every enabled profile has been seen full.
+#      rests 30 min once every enabled profile has been seen full.
 #  Q18 CG_TROOP_CHALLENGES is force-unchecked and disabled whenever CLAN_GAMES is unchecked.
 #  Q19 Unticking MULTI_VILLAGE_ENABLED resets current_profile to None and reloads the GLOBAL config
 #      into every widget (update_multi).
@@ -182,6 +182,9 @@ SETTINGS = [
        'Prefer super-troop (cgsuper_*) Clan Games challenges, falling back to regular ones.',
        depends_on='CLAN_GAMES', widget='cg_troop_challenges', saved_by='update_general',
        notes='force-unchecked + disabled when CLAN_GAMES is off (Q18)'),
+    _s('CG_ONLY', 'Only play for Clan Games', 'bool', False, P, 'General: Clan Games',
+       'Leaves out everything else (collecting, upgrades, donations, Builder Base, war, Clan Capital). Attacks only while a challenge is running, rests 10 minutes when none can be started, and stops when your points are full or Clan Games are over.',
+       depends_on='CLAN_GAMES'),
 
     # ------------------------------------------------------------------ Attack Army page
     _s('HERO_TAP_DELAY_ENABLED', 'Hero Re-Tap Delay', 'bool', False, P, 'Attack Army: Attack Settings',
@@ -278,15 +281,16 @@ SETTINGS = [
     _s('CLAIM_EVENT_REWARDS', 'Claim free event rewards (Events window, every 3 hours)', 'bool', False, P, 'Pro: Village',
        'Every 3 h opens the Events window and claims free rewards.',
        widget="pro_widgets['CLAIM_EVENT_REWARDS']", saved_by='update_pro_features'),
-    _s('REMOVE_OBSTACLES', 'Remove obstacles (templates in templates/obstacles, needs a free builder)', 'bool', False, P, 'Pro: Village',
-       'Every 30 min finds obstacles (templates/obstacles) and removes them with a free builder.',
+    _s('REMOVE_OBSTACLES', 'Remove obstacles (templates in templates/obstacles)', 'bool', False, P, 'Pro: Village',
+       'Every 30 minutes, removes up to 3 trees, bushes or trunks. No builder is needed. Event decorations are left alone.',
        widget="pro_widgets['REMOVE_OBSTACLES']", saved_by='update_pro_features'),
     # Auto Upgrades
     _s('AUTO_UPGRADE_BUILDINGS', 'Buildings and heroes (free builders)', 'bool', False, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
        'Every 30 min starts the first affordable building/hero upgrade(s) in the Build menu with free builders (max 3 per run).',
        widget="pro_widgets['AUTO_UPGRADE_BUILDINGS']", saved_by='update_pro_features'),
     _s('AUTO_UPGRADE_KEEP_BUILDERS', 'Keep this many builders free (e.g. for walls)', 'int', 0, P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
-       'Builders reserved (not used) by building auto-upgrades.', depends_on='AUTO_UPGRADE_BUILDINGS',
+       'Builders reserved (not used) by building auto-upgrades.',
+       depends_on={'any': ['AUTO_UPGRADE_BUILDINGS', 'FORGE_CRAFT']},
        min=0, max=6, step=1, widget="pro_widgets['AUTO_UPGRADE_KEEP_BUILDERS']", saved_by='update_pro_features'),
     _s('AUTO_UPGRADE_ONLY', 'Only upgrade these (names, comma separated)', 'text', '', P, 'Pro: Auto Upgrades (first affordable upgrade in the game Build menu list)',
        'Leave empty for everything. Otherwise only Build menu rows whose name holds one of these words, '
@@ -391,6 +395,10 @@ SETTINGS = [
        'No attacks at all: the bot keeps the clan chat open and donates the moment a request appears. Gives what a request asks for, otherwise what is listed in "What to donate"; requests it cannot fill are left alone. Play hours, breaks and stop conditions still apply.'),
     _s('CAPITAL_CONTRIBUTE', 'Give Capital Gold to the Capital Treasury', 'bool', False, P, 'Clan: Capital',
        'Every 4 hours, puts all your Capital Gold into the Capital Treasury (this raises your Reputation). Only when your clan has finished every Capital upgrade; otherwise nothing is given. It cannot be taken back.'),
+    _s('FORGE_COLLECT', 'Collect Capital Gold from the Forge', 'bool', False, P, 'Clan: Capital',
+       'Every 4 hours, opens the Forge next to the airship and collects the free daily Capital Gold and every finished craft.'),
+    _s('FORGE_CRAFT', 'Make Capital Gold from full storages', 'bool', False, P, 'Clan: Capital',
+       'Spends your resources: when gold, elixir or dark elixir is 90% full and your upgrades and walls do not use it, the Forge turns some of it into Capital Gold. The Gold Pass slot needs no builder; every other craft keeps one builder busy for more than 2 days. "Keep builders free" on the Village page is respected.'),
     _s('DONATE_INTERVAL_MINUTES', 'Look for requests every (minutes)', 'int', 5, P, 'Clan: Donations',
        'How often the bot opens the clan chat between attacks. 1 answers requests fastest; each look takes a few seconds.',
        depends_on='DONATE_ENABLED', min=1, max=60, step=1),
@@ -540,7 +548,7 @@ SETTINGS = [
        depends_on=['MULTI_VILLAGE_ENABLED', ('SWITCH_ON_LOOT_FULL', False)], min=1, max=1440, step=1,
        widget='switch_minutes', saved_by='update_multi', notes='disabled in UI while SWITCH_ON_LOOT_FULL (Q17); backend fallback 30'),
     _s('SWITCH_ON_LOOT_FULL', 'Switch on Loot Full', 'bool', False, G, 'Multi Village: Village Settings',
-       'Switch village only when all storages are full; the bot STOPS when every enabled profile has been full.',
+       'Switch village only when all storages are full. When every account is full, the bot rests for 30 minutes and then looks again.',
        depends_on='MULTI_VILLAGE_ENABLED', widget='switch_on_loot_full', saved_by='update_multi (via _on_switch_on_loot_full_changed)',
        notes="tooltip: 'Bot will STOP when all profiles have full loot'"),
     _s('SWITCH_ON_BUILDERS_BUSY', 'Switch when Builders Busy', 'bool', False, G, 'Multi Village: Village Settings',

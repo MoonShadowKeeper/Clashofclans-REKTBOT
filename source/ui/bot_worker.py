@@ -56,6 +56,24 @@ class TeeStream:
         return 'utf-8'
 
 
+class StampedFile:
+    """The session log: every line starts with the time. A log sent with a report then shows how long each
+    step took (FIX 23 Dec: a forum log without times hid that the spells were 60 s late)."""
+    def __init__(A, handle):
+        A.handle = handle
+        A._new_line = True
+
+    def write(A, data):
+        for part in str(data).splitlines(True):
+            if A._new_line and part.strip():
+                A.handle.write(datetime.now().strftime('%H:%M:%S '))
+            A.handle.write(part)
+            A._new_line = part.endswith('\n')
+
+    def flush(A):
+        A.handle.flush()
+
+
 class BotWorker(QThread):
     status = Signal(str)
     config_changed = Signal(dict)
@@ -110,8 +128,9 @@ class BotWorker(QThread):
             sys.stdout = out
             sys.stderr = err
             fh = open(A.log_path, 'a', encoding='utf-8', buffering=1)
-            sys.stdout = TeeStream(out, fh)
-            sys.stderr = TeeStream(err, fh)
+            log = StampedFile(fh)
+            sys.stdout = TeeStream(out, log)
+            sys.stderr = TeeStream(err, log)
             print(f'[LOG] Session log started: {A.log_path}')
             try:
                 from smart import events

@@ -73,6 +73,9 @@ TITLES = {
     'CAPITAL_RAIDS_ENABLED': 'Clan Capital raids',
     'CAPITAL_MAX_RAIDS': 'Raid attacks per visit',
     'CAPITAL_CONTRIBUTE': 'Give Capital Gold to the Capital Treasury',
+    'FORGE_COLLECT': 'Collect Capital Gold from the Forge',
+    'FORGE_CRAFT': 'Make Capital Gold from full storages',
+    'CG_ONLY': 'Only play for Clan Games',
     'SCHED_ACTIVE_HOURS_ENABLED': 'Only play during set hours',
     'SCHED_START_HOUR': 'Start hour (0-23)',
     'SCHED_END_HOUR': 'End hour (0-23)',
@@ -133,8 +136,8 @@ PAGES = [
     ('clan', 'Clan & Events', 'Donations, Clan Games and the Clan Capital.', [
         ('Donations', '', 'clan', ['REQUEST_DONATIONS', 'DONATE_ENABLED', 'DONATE_INTERVAL_MINUTES', 'DONATE_REQUESTED', 'DONATE_TROOPS', 'DONATE_ONLY',
                                    'DONATE_ONLY_POLL_SECONDS']),
-        ('Clan Games', '', 'star', ['CLAN_GAMES', 'CG_TROOP_CHALLENGES']),
-        ('Clan Capital', '', 'village', ['CAPITAL_RAIDS_ENABLED', 'CAPITAL_MAX_RAIDS', 'CAPITAL_CONTRIBUTE']),
+        ('Clan Games', '', 'star', ['CLAN_GAMES', 'CG_ONLY', 'CG_TROOP_CHALLENGES']),
+        ('Clan Capital', '', 'village', ['CAPITAL_RAIDS_ENABLED', 'CAPITAL_MAX_RAIDS', 'CAPITAL_CONTRIBUTE', 'FORGE_COLLECT', 'FORGE_CRAFT']),
     ]),
     ('schedule', 'Schedule', 'When the bot plays, rests and stops.', [
         ('Play hours', 'Outside these hours the game is closed.', 'clock',

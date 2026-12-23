@@ -8,7 +8,8 @@
 # FIX (23 Dec, issue 20): the pictures were never shipped, so this never removed anything. Now: tree,
 # tree with several crowns, pine, bush and trunk. Event obstacles (Christmas trees, cakes, ...) are left
 # alone, players collect them.
-# Removing costs resources and a builder; the pass stops when no builder is free.
+# Removing costs a little gold or elixir. FIX (23 Dec, issue 20): it needs no builder since the game's
+# 2025 updates, so the pass no longer waits for one.
 import glob
 import os
 import time
@@ -111,13 +112,9 @@ def run(vision, cfg):
     if not _templates():
         _log('No obstacle templates in templates/obstacles yet')
         return 0
-    removed, tried, free = 0, [], None
+    removed, tried = 0, []
     for _ in range(MAX_TRIES):
         if removed >= MAX_PER_RUN:
-            break
-        free = vision.read_builders_free()
-        if free is not None and free <= 0:
-            _log('No free builder')
             break
         found = [(n, p) for n, p in find_obstacles(vision.grab())
                  if all(abs(p[0] - q[0]) + abs(p[1] - q[1]) > 30 for q in tried)]
@@ -134,6 +131,6 @@ def run(vision, cfg):
         time.sleep(0.8)
     if removed:
         _log(f'{removed} obstacle(s) queued for removal')
-    elif not tried and (free is None or free > 0):
+    elif not tried:
         _log('No trees, bushes or trunks found')
     return removed

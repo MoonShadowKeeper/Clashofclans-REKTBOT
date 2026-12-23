@@ -782,7 +782,7 @@ def main(stats):
                     time.sleep(2)
                     continue
                 elif result == 'STOP_BOT':
-                    print('[BOT] ✅ All profiles have full loot! Stopping bot.')
+                    print('[BOT] Nothing left to do, stopping the bot')
                     BotControl.running = False
                     break
                 elif result == 'END_CONDITION':

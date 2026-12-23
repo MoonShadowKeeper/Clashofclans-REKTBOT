@@ -87,6 +87,11 @@ def set_attack_runtime_settings(config=None):
     _AIR_TROOP_WIDTH = max(50, min(500, width))
 
 
+def hero_retap_delay(default_seconds):
+    """Real seconds to wait before the hero abilities (the user's own delay when it is set)."""
+    return _HERO_TAP_DELAY_SECONDS if _HERO_TAP_DELAY_ENABLED else default_seconds * DROP_SPEED
+
+
 def wait_before_retap(default_seconds):
     # Delay before hero ability re-tap. wait() halves the value, so with the
     # user option enabled the real delay is exactly HERO_TAP_DELAY_SECONDS.
@@ -279,20 +284,14 @@ def build_dragon_spell_targets(entry, th_pos):
     return targets
 
 
-def deploy_dragon_spells(tabs, entry_point, th_pos, spell_counts=None):
-    # UPDATE (20 Dec): Rage and Freeze are no longer cast the moment the troops are dropped (the Rage
-    # ran out and the Freeze thawed before a troop got there). They are queued in attack/cards.py and
-    # cast while the battle runs, Rage on the troops, Freeze on the defences just ahead of them.
+def plan_strategy_spells(tabs, entry_point, th_pos, spell_counts):
+    """Right after the main troops: every spell of the bar gets its moment (attack/cards.py): Rage on the
+    troops, Freeze on the defences just ahead of them. FIX (23 Dec, forum): this was done after the
+    heroes and the siege machine, and nothing was cast until the whole bar had been read once more."""
     from attack import cards
     cards.started()
     cards.set_side(th_pos, None, entry_point)
-    for name in ('spell_rage', 'spell_freeze'):
-        if name in tabs:
-            n = int((spell_counts or {}).get(name, 0) or 0)
-            cards.queue_spell(name, n)
-            if spell_counts is not None:
-                spell_counts[name] = 0
-    return
+    cards.plan_known_spells(tabs, spell_counts)
 
 
 def _deploy_dragon_spells_at_once(tabs, entry_point, th_pos, spell_counts=None):
@@ -354,6 +353,8 @@ def place_siege(vision, pos, points, name=None, max_tries=6):
         spots.append((cx + (first[0] - cx) * out, cy + (first[1] - cy) * out))
     spots += [closest_side_midpoint(first, [s]) for s in THREE_SIDES]
     x, tries = int(pos[0]), 0
+    from attack import cards
+    frame, select = vision.grab(), True
     for p in spots:
         p = (int(p[0]), int(p[1]))
         if tries >= max_tries:
@@ -361,24 +362,30 @@ def place_siege(vision, pos, points, name=None, max_tries=6):
         if not tap_is_safe(p):
             continue
         # taps on a "Pick a Reward!" window would pick a reward; it also shifts the cards
-        if not vision.is_in_battle() or _reward_window_open(vision):
-            return None
-        if tries in (0, 3):                 # a refused card stays selected: no need to tap it every time
+        if cards.tick(vision):              # the spells do not wait for the siege machine
+            frame, select = vision.grab(), True
+        with cards.still(vision, frame):
+            if not vision.is_in_battle() or _reward_window_open(vision):
+                return None
+        if select or tries == 3:            # a refused card stays selected: no need to tap it every time
             if tries:                       # never tap a machine that is out: that uses its ability
                 time.sleep(0.5)
-                if siege_deployed(vision.grab(), x):
+                frame = vision.grab()
+                if siege_deployed(frame, x):
                     return True
                 if name:
                     from attack.cards import _match_near
-                    at = _match_near(vision, name, x)
+                    at = _match_near(vision, name, x, frame)
                     if at and abs(at[0] - x) > 60:
                         x = int(at[0])
             tap(x, int(pos[1]))
             time.sleep(0.15)
+            select = False
         tries += 1
         tap(*p)
         time.sleep(0.6)
-        if siege_deployed(vision.grab(), x):
+        frame = vision.grab()
+        if siege_deployed(frame, x):
             if tries > 1:
                 print(f'[DEPLOY] Siege machine placed on try {tries} at {p}')
             return True
@@ -467,11 +474,11 @@ def dump_remaining_troops(tabs, vision, side_line, center, troop_counts=None, ex
     # swarms wide, support and healers last), see attack/cards.py.
     from attack import cards
     cards.set_side(getattr(vision, 'last_th_pos', None), side_line, center)
-    left = []
+    left, frame = [], vision.grab()
     for name, tab_pos in tabs.items():
         if not (name.startswith('troop_') or name.startswith('event_')) or name in set(exclude_names or []):
             continue
-        n = vision.read_troop_count(tab_pos)
+        n = vision.read_troop_count(tab_pos, frame)
         if n and n > 0:
             left.append((name, tab_pos, int(n)))
             if troop_counts is not None and name in troop_counts:

@@ -1105,7 +1105,7 @@ QToolTip {
                 vs_grid.addWidget(self.switch_minutes, 2, 1)
                 vs_grid.addWidget(QLabel('Switch on Loot Full'), 3, 0)
                 self.switch_on_loot_full = QCheckBox()
-                self.switch_on_loot_full.setToolTip('Bot will STOP when all profiles have full loot')
+                self.switch_on_loot_full.setToolTip('Rests, then looks again, when all profiles have full loot')
                 vs_grid.addWidget(self.switch_on_loot_full, 3, 1)
                 vs_grid.addWidget(QLabel('Switch when Builders Busy'), 4, 0)
                 self.switch_on_builders_busy = QCheckBox()

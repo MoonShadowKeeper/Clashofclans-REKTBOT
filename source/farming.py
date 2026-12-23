@@ -24,6 +24,7 @@ import capital
 import donate
 import rewards
 import obstacles
+import forge
 import supertroop
 import helperhut
 import smart
@@ -77,6 +78,24 @@ def _battle_timeout_snapshot(vision):
         return False
 
 
+# What "Only play for Clan Games" leaves out.
+CG_ONLY_SKIPS = (
+    'COLLECT_RESOURCES', 'CLAIM_EVENT_REWARDS', 'REMOVE_OBSTACLES', 'HELPER_HUT_ENABLED', 'SUPER_TROOP_ENABLED',
+    'AUTO_UPGRADE_BUILDINGS', 'AUTO_UPGRADE_LAB', 'AUTO_UPGRADE_PETS', 'AUTO_UPGRADE_EQUIPMENT', 'UPGRADE_WALLS',
+    'BB_ATTACKS_ENABLED', 'BB_ONLY', 'DONATE_ENABLED', 'DONATE_ONLY', 'WAR_ATTACKS_ENABLED', 'RANKED_ATTACKS_ENABLED',
+    'CAPITAL_RAIDS_ENABLED', 'CAPITAL_CONTRIBUTE', 'FORGE_COLLECT', 'FORGE_CRAFT', 'SMART_ECON_IDLE_WHEN_FULL',
+    'SMART_SPEND_AWARE', 'SWITCH_ON_LOOT_FULL', 'SWITCH_ON_BUILDERS_BUSY')
+
+
+def _spend_on_walls(adb, vision, stats, cfg):
+    """Upgrade walls when a builder is free. True when the wall list was worked on."""
+    if vision.read_builders_free() == 0 or vision.match_template_region(fp.UPGRADE_ZONE_REGION, 'upgrade_goblin_helper'):
+        print('[WALLS]Builders busy, skipping wall upgrade')
+        return False
+    upgrade_walls(adb, vision, stats, cfg)
+    return True
+
+
 def run_farming(adb, vision, stats, active_config, pause_if_needed,
                 profile_manager=None, global_config=None, recovery=None, clan_games=None):
     cfg = active_config
@@ -86,6 +105,9 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
     if cfg.get('LOOTMAX_ENABLED', False) and int(cfg.get('LOOTMAX_ARMY_SLOT', CURRENT_ARMY_SLOT_INDEX)) != CURRENT_ARMY_SLOT_INDEX:
         cfg = dict(cfg, SELECTED_ARMY_SLOT=int(cfg['LOOTMAX_ARMY_SLOT']))
     cg = clan_games
+    cg_only = bool(cg and cfg.get('CLAN_GAMES', False) and cfg.get('CG_ONLY', False))
+    if cg_only:                            # NEW (23 Dec, issue 19): nothing but Clan Games
+        cfg = dict(cfg, **{key: False for key in CG_ONLY_SKIPS})
 
     HOME = 'HOME'
     UPGRADE_WALLS = 'UPGRADE_WALLS'
@@ -317,7 +339,8 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
             print('[ZOOM] Zooming out')
             # Village-object chores need the reference zoom (zoomnorm.py: ~6 s on sceneries that zoom
             # out further); a plain zoom-out is enough when none of them is due.
-            if collect.due(cfg) or helperhut.due(cfg) or supertroop.due(cfg) or obstacles.due(cfg):
+            if (collect.due(cfg) or helperhut.due(cfg) or supertroop.due(cfg) or obstacles.due(cfg)
+                    or forge.due(cfg)):
                 zoom_out_home(vision)
             else:
                 zoom_out()
@@ -338,6 +361,12 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                 upgrades.run(vision, cfg)         # new: builder / lab / pet / equipment upgrades
                 zoom_out()
                 time.sleep(0.5)
+            if forge.due(cfg):                    # NEW (23 Dec, issue 22): the Clan Capital Forge
+                forge.run(vision, cfg)
+                if not full_action:
+                    continue                      # storages may have room now: look at everything again
+                zoom_out()                        # a switch or Builder Base visit is already decided
+                time.sleep(0.5)
             if cg and cg.consume_cg_army_restore_pending():
                 army_selected = False
             if full_action == 'PROFILE_SWITCH':
@@ -356,6 +385,10 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                     should_switch = False
                     if cfg.get('SWITCH_ON_LOOT_FULL', False):
                         loot_full = vision.is_loot_full()
+                        # FIX (23 Dec, issue 21): walls come before the switch, which used to skip them
+                        if (all(loot_full.values()) and cfg.get('UPGRADE_WALLS', False)
+                                and _spend_on_walls(adb, vision, stats, cfg)):
+                            loot_full = vision.is_loot_full()
                         if all(loot_full.values()):
                             profile_name = None
                             if 0 <= main.current_profile_index < len(main.active_profiles):
@@ -365,10 +398,18 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                             confirmed = len(main.loot_full_confirmed_profiles)
                             total = len(main.active_profiles)
                             if total > 0 and confirmed >= total:
-                                return 'STOP_BOT'
+                                # FIX (23 Dec, issue 21): this stopped the bot; now it rests and looks again
+                                main.loot_full_confirmed_profiles.clear()
+                                minutes = int(cfg.get('SMART_ECON_IDLE_MINUTES', 30) or 30)
+                                rested = scheduler._idle(minutes * 60, 'Every storage of every account is full',
+                                                         pause_if_needed)
+                                return 'RECOVERY' if rested else 'END_CONDITION'
                             print('[FARMING] All loot storages full, switching profile')
                             should_switch = True
                         else:
+                            if 0 <= main.current_profile_index < len(main.active_profiles):
+                                main.loot_full_confirmed_profiles.discard(
+                                    main.active_profiles[main.current_profile_index])
                             not_full = [name for name, full in loot_full.items() if not full]
                             print(f"[FARMING] Loot not full yet: {', '.join(not_full)}")
                     elif cfg.get('SWITCH_ON_BUILDERS_BUSY', False):
@@ -393,6 +434,12 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                 if cg:
                     cg.run()
                 time.sleep(1.0)
+                if cg_only:
+                    gate = cg.only_gate(cfg, pause_if_needed)
+                    if gate == 'AGAIN':
+                        continue
+                    if gate:
+                        return gate
             if war.due(cfg):  # new: Clan War / CWL attack when one is available (WAR_ATTACKS_ENABLED)
                 war_result = war.run(adb, vision, cfg, ATTACK_STRATEGY_MODULES, pause_if_needed)
                 if war_result == 'RECOVERY':
@@ -431,13 +478,7 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
 
         # ------------------------------------------------------------ UPGRADE_WALLS
         elif state == UPGRADE_WALLS:
-            builders_free = vision.read_builders_free()
-            no_builders = (builders_free == 0) if builders_free is not None else False
-            goblin_helper = vision.match_template_region(fp.UPGRADE_ZONE_REGION, 'upgrade_goblin_helper')
-            if no_builders or goblin_helper:
-                print('[WALLS]Builders busy, skipping wall upgrade')
-            else:
-                upgrade_walls(adb, vision, stats, cfg)
+            _spend_on_walls(adb, vision, stats, cfg)
             if not army_selected:
                 if Z():
                     print('[ARMY]army selection off attacking')
@@ -751,12 +792,14 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                     cards.stop()
                     state = HOME
                     break
-                if frozen.update(vision.grab()):
+                frame = vision.grab()            # FIX (23 Dec, forum): one screenshot for every check of this round
+                if frozen.update(frame):
                     print(f'[WATCHDOG] Game frozen for {builder_base.FROZEN_SECONDS} s during the battle, recovering')
                     _save_frame(vision, 'battle_frozen')
                     return 'RECOVERY'
                 if battle_end.enabled(cfg) and battle_end.check(vision, cfg):
                     time.sleep(1.0)        # new: ended early (stars / damage / no progress)
+                    continue               # the screenshot of this round is from before that
                 if time.time() - battle_start > 240:
                     popup = R()
                     if builder_base.restarted_since(vision, restarts):     # R() ran the restart itself
@@ -779,17 +822,19 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                         break
                     return 'RECOVERY'
                 if not fast_forwarded and not cards.pending():   # spells still to cast: normal speed
-                    screen = vision.grab()
-                    ff = vision.match_template(screen, 'fastforward', 0.85, region=fp.BATTLE_FASTFORWARD_REGION)
+                    ff = vision.match_template(frame, 'fastforward', 0.85, region=fp.BATTLE_FASTFORWARD_REGION)
                     if ff:
                         tap(*ff)
                         fast_forwarded = True
                         print('[BATTLE] Fast Forwarding')
-                if vision.is_battle_end():
+                with cards.still(vision, frame):
+                    ended = vision.is_battle_end()
+                    picked = False if ended else cards.claim_reward(vision)
+                if ended:
                     retry_count = 0
                     state = BATTLE_END
                     break
-                if cards.claim_reward(vision):
+                if picked:
                     # FIX (11 Dec, seen live): a reward can be troops (an x21 card appeared at the
                     # start of the bar after the attack had finished) and they were never used.
                     try:                         # reward troops / spells right away
@@ -797,8 +842,7 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                     except Exception as e:
                         print(f'[DEPLOY] Reward cards not played: {e.__class__.__name__}: {e}')
                 # spells that are due, and every few seconds the whole bar: cards that appeared later
-                if not vision.is_battle_end():
-                    cards.in_battle(vision)
+                cards.in_battle(vision, None if picked else frame)
                 time.sleep(1.5)
             continue
 

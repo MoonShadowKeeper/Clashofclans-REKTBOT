@@ -13,6 +13,7 @@ import cv2
 import adb
 import numpy as np
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import fixed_points as fp
 import defaults
@@ -160,16 +161,20 @@ class Vision:
         matches = {}
         scores = {}
         siege_sure = {}                  # plain correlation of the siege pictures: (score, x, y)
-        for name, tpl in Z.tab_templates.items():
-            img = tpl['img']
-            w = int(tpl['w'])
-            h = int(tpl['h'])
+
+        def match(entry):
+            """(picture at this scale, its correlation with the bar): the slow part, several at a time."""
+            img = entry[1]['img']
             if scale != 1.0:
-                scaled = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-                if scaled is None or scaled.size == 0:
-                    continue
-                img = scaled
-                h, w = img.shape[:2]
+                img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            return img, cv2.matchTemplate(roi, img, cv2.TM_CCOEFF_NORMED)
+
+        # FIX (23 Dec, forum): one look at the bar took over a second of computing, several on a slow PC
+        if Z.__dict__.get('_match_pool') is None:
+            Z._match_pool = ThreadPoolExecutor(max_workers=max(1, min(6, (os.cpu_count() or 2) - 1)))
+        names = list(Z.tab_templates)
+        for name, (img, res) in zip(names, Z._match_pool.map(match, [(n, Z.tab_templates[n]) for n in names])):
+            h, w = img.shape[:2]
             if name.startswith('hero_'):
                 thr = 0.8
             elif name.startswith('spell_'):
@@ -180,7 +185,6 @@ class Vision:
                 thr = 0.7
             else:
                 thr = 0.75
-            res = cv2.matchTemplate(roi, img, cv2.TM_CCOEFF_NORMED)
             if name.startswith('spell_'):
                 # Spells may occupy up to two slots: collect up to 2 separated peaks.
                 _, max_val, _, _ = cv2.minMaxLoc(res)
