@@ -10,7 +10,10 @@
 # A row's cost is white when affordable and red when not. Tapping a row opens "Upgrade X to Level
 # N?" with a green Confirm button showing the cost. Lab / pet windows also offer "Confirm Hammer of
 # ..." (spends a magic item) - only the GREEN resource Confirm is ever pressed.
+import difflib
+import json
 import os
+import re
 import time
 
 import cv2
@@ -287,6 +290,288 @@ def _try_card(vision, screen, card, kind, dry_run, free_before=None):
     return True
 
 
+
+# Builder timers for Telegram /builders (issue #14): snapshot the in-progress
+# rows of the Builders tab into builders_info.json, keyed by profile, so the
+# remote can report when each builder becomes free per account.
+_KNOWN_TITLES = (
+    'Archer Queen', 'Barbarian King', 'Grand Warden', 'Royal Champion',
+    'Minion Prince', 'Dragon Duke', 'Clan Castle', 'Blacksmith',
+    'Hero Hall', 'Army Camp', 'Barracks', 'Dark Barracks',
+    'Spell Factory', 'Dark Spell Factory', 'Laboratory', 'Pet House',
+    'Workshop', 'Town Hall', 'Gold Storage', 'Elixir Storage',
+    'Dark Elixir Storage', 'Gold Mine', 'Elixir Collector',
+    'Dark Elixir Drill', 'Scattershot', 'Firespitter', 'Cannon',
+    'Archer Tower', 'Mortar', 'Air Defense', 'Wizard Tower',
+    'Air Sweeper', 'Hidden Tesla', 'Bomb Tower', 'X-Bow',
+    'Inferno Tower', 'Eagle Artillery', 'Monolith', 'Spell Tower',
+    'Ricochet Cannon', 'Multi Archer Tower', 'Multi Gear Tower',
+    'Builder Hut', 'Crafting Station', 'Wall',
+)
+
+
+def _progress_rows(screen):
+    """[(y1, y2), ...] of in-progress rows at the top of the Build menu.
+
+    Rows are green only while under ~1 day is left; longer upgrades are
+    dark brown, so a green-only scan returns nothing once every upgrade
+    passes a day. In-progress rows sit at a fixed pitch from the top of
+    the list (first row y=68, pitch 49, height 42 at 1600x900) above the
+    "Suggested upgrades" header; suggested rows are light brown.
+    Candidates are confirmed by OCR in the caller.
+    """
+    rows = []
+    y = 68
+    while y + 42 < LIST_Y[1] and len(rows) < 7:
+        band = screen[y + 5:y + 37, 1250:1450].astype(int)  # BGR
+        b, g, r = band[..., 0], band[..., 1], band[..., 2]
+        green = float(((g > 90) & (g > b + 25) & (g > r + 25)).mean())
+        dark = float(((r > 35) & (r < 120) & (g > 20) & (g < 95)
+                      & (b > 10) & (b < 85) & (r > g) & (g > b)).mean())
+        if green > 0.3 or dark > 0.3:
+            rows.append((y, y + 42))
+        else:
+            break
+        y += 49
+    return rows
+
+
+def _parse_time_left(text):
+    """Parse an OCR'd '3h49m' / '2d22h' fragment into seconds, or None.
+
+    Tolerates the misreads this font produces: a bare trailing number
+    ('3h49' = 3h49m, '2d22' = 2d22h), a unit read as a digit ('15h285'
+    = 15h28m, the 5 is the M), a unit read as 4 ('3h449m' = 3h49m), and
+    a stray leading token from the builder portrait ('3 1d1').
+    """
+    text = text.lower().replace('i', '1').replace('l', '1')
+    # Stray leading token: builder portrait read as a digit ('3 1d1').
+    text = re.sub(r'^\s*\d+\s+(?=\d+\s*[dhms])', '', text)
+    text = re.sub(r'[^0-9dhms]', ' ', text)
+    pairs = [(int(n), u, False) for n, u in re.findall(r'(\d+)\s*([dhms])', text)]
+    if not pairs:
+        return None
+    # Bare number after the last unit: the next smaller unit.
+    tail = re.search(r'[dhms]\s*(\d+)\s*$', text.strip())
+    if tail:
+        nxt = {'d': 'h', 'h': 'm', 'm': 's'}.get(pairs[-1][1])
+        if nxt:
+            pairs.append((int(tail.group(1)), nxt, True))
+    total, seen = 0, set()
+    for num, unit, bare in pairs:
+        if unit in seen:
+            continue
+        seen.add(unit)
+        limit = {'d': 60, 'h': 24, 'm': 60, 's': 60}[unit]
+        # '449m': the leading 4 is a misread H, drop it. Bare '285' after
+        # '15h': the trailing 5 is a misread M, drop that instead.
+        while num >= limit and num >= 100:
+            num = int(str(num)[:-1]) if bare else int(str(num)[1:])
+        if num >= limit and unit != 'd' and num >= 10:
+            num = int(str(num)[:-1])
+        total += num * {'d': 86400, 'h': 3600, 'm': 60, 's': 1}[unit]
+    return total if total > 0 else None
+
+
+def _ocr_white_text(roi, cfg, scales=(2, 3, 4), vmin=190, smax=90):
+    """OCR white text on a coloured row at several upscales; list of reads."""
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    mask = ((hsv[..., 2] > vmin) & (hsv[..., 1] < smax)).astype(np.uint8) * 255
+    reads = []
+    for fx in scales:
+        img = cv2.resize(255 - mask, None, fx=fx, fy=fx,
+                         interpolation=cv2.INTER_CUBIC)
+        img = cv2.copyMakeBorder(img, 16, 16, 16, 16,
+                                 cv2.BORDER_CONSTANT, value=255)
+        reads.append(planner._ocr(img, cfg).strip())
+    return reads
+
+
+def _canonical_title(text):
+    """Map a garbled OCR title to the known English game name, or None.
+
+    The game font is small-caps, so Tesseract returns mixed case with
+    dropped/merged letters ('ARCHeRQueen', 'RovalCHaMpionN'). Letters
+    only, so case and a missing space do not matter; a weak match is
+    accepted only with a clear margin over the runner-up.
+    """
+    t = re.sub(r'[^a-z]', '', str(text).lower().replace('ﬂ', 'fl')
+               .replace('ﬁ', 'fi'))
+    if len(t) < 3:
+        return None
+    scored = sorted(
+        ((difflib.SequenceMatcher(
+            None, t, re.sub(r'[^a-z]', '', name.lower())).ratio(), name)
+         for name in _KNOWN_TITLES), reverse=True)
+    best, name = scored[0]
+    floor = 0.75 if len(t) < 6 else 0.58
+    if best >= floor and best - scored[1][0] >= 0.12:
+        return name
+    return None
+
+
+def _read_time_left(screen, card):
+    """Seconds left on an in-progress row, OCR of the right side, or None."""
+    y1, y2 = card
+    cfg = '--psm 7 -c tessedit_char_whitelist=0123456789dhmDHM'
+    candidates = []
+
+    def collect(reads):
+        for text in reads:
+            value = _parse_time_left(text)
+            if value:
+                # The stray portrait digit must not count as a digit.
+                clean = re.sub(r'^\s*\d+\s+(?=\d+\s*[dhmsDHM])', '', text)
+                candidates.append(
+                    (value, sum(c.isdigit() for c in clean)))
+
+    # 1475: before the clock icon; 1495: past the builder portrait,
+    # which otherwise eats the thin '1' in '3H 1M' / '1d 11H'.
+    for x1 in (1475, 1495):
+        roi = screen[y1 + 4:y2 - 4, x1:1555]  # row borders pollute OCR
+        if roi.size == 0:
+            continue
+        collect(_ocr_white_text(roi, cfg, scales=(2, 3)))
+        collect(_ocr_white_text(roi, cfg, scales=(3,), vmin=150, smax=110))
+    if not candidates:
+        # Fallback: wider ROI and other white masks. A progress-fill
+        # boundary crossing the digits can fragment the primary mask.
+        for x1, x2, vmin, smax in ((1440, 1560, 150, 110),
+                                   (1475, 1560, 220, 70),
+                                   (1440, 1555, 190, 90)):
+            roi = screen[y1 + 4:y2 - 4, x1:x2]
+            if roi.size == 0:
+                continue
+            collect(_ocr_white_text(roi, cfg, scales=(2, 3),
+                                    vmin=vmin, smax=smax))
+    if not candidates:
+        return None
+    votes, digits = {}, {}
+    for value, ndigits in candidates:
+        votes[value] = votes.get(value, 0) + 1
+        digits[value] = max(digits.get(value, 0), ndigits)
+    best = max(votes, key=votes.get)
+    if votes[best] == 1 and len(candidates) > 2:
+        values = sorted(v for v, _ in candidates)
+        return values[len(values) // 2]
+    # Dropped-digit reads are smaller and shorter: a larger candidate
+    # with more digits and at least two votes is the real reading.
+    challengers = [v for v in votes if v > best and votes[v] >= 2
+                   and digits[v] > digits[best]]
+    return max(challengers) if challengers else best
+
+
+def _read_row_title(screen, card):
+    y1, y2 = card
+    roi = screen[y1 + 4:y2 - 4, 1185:1420]  # borders off, ends before portrait
+    if roi.size == 0:
+        return ''
+    # No whitelist: it eats the space between words ('BarbarianKing');
+    # a stricter white mask reads some rows better ('Clan Castle').
+    reads = [r for r in _ocr_white_text(roi, '--psm 7', scales=(2, 3)) if r]
+    reads += [r for r in _ocr_white_text(roi, '--psm 7', scales=(3,),
+                                         vmin=220, smax=70) if r]
+    if not reads:
+        return ''
+    votes = {}
+    for read in reads:
+        canon = _canonical_title(read)
+        if canon:
+            votes[canon] = votes.get(canon, 0) + 1
+    if votes:
+        return max(votes, key=votes.get)
+    # Unknown name: prefer the read with the most letters.
+    return max(reads, key=lambda r: sum(c.isalpha() for c in r))
+
+
+def _builders_info_path():
+    try:
+        from utils.runtime_paths import resolve_writable_path
+        return str(resolve_writable_path('builders_info.json'))
+    except Exception:
+        return os.path.join(os.environ.get('APP_LAUNCH_DIR') or os.getcwd(),
+                            'builders_info.json')
+
+
+def _save_builder_info(cfg, screen, free, vision=None):
+    """Snapshot busy builders for Telegram /builders; never breaks upgrades."""
+    try:
+        profile = None
+        try:
+            import main
+            profile = main.active_profiles[main.current_profile_index]
+        except Exception:
+            profile = cfg.get('START_PROFILE')
+        if not profile:
+            return
+        if vision is not None:
+            time.sleep(2.0)  # let the menu animation settle before OCR
+            screen = vision.grab()
+        now = time.time()
+        items = []
+        for card in _progress_rows(screen):
+            title = _read_row_title(screen, card)
+            low = title.lower()
+            # The "Suggested upgrades" header (or anything below it) ends
+            # the in-progress block; it is dark like a long upgrade row.
+            if 'uggest' in low or 'other' in low or len(items) >= 6:
+                break
+            left = _read_time_left(screen, card)
+            if left is None and (not title or 'upgrade' in low):
+                break
+            # Never null a read time just because the title OCR came back
+            # empty in this snapshot: the merge below restores the title,
+            # and the finish time is inherited on a transient OCR failure.
+            items.append({'title': title or '?',
+                          'finish_at': now + left if left else None})
+        path = _builders_info_path()
+        data = {}
+        try:
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+        except Exception:
+            pass
+        # Keep finish times stable between snapshots: a row matching the
+        # previous snapshot keeps the earlier finish when readings differ
+        # by <20 minutes, an unread title inherits the previous one, and
+        # a transient unread time inherits the last known finish.
+        prev_info = data.get(profile) or {}
+        prev = prev_info.get('items') or []
+        used = set()
+        for idx, item in enumerate(items):
+            match = None
+            for j, old_item in enumerate(prev):
+                if j in used:
+                    continue
+                ratio = difflib.SequenceMatcher(
+                    None, item['title'].lower(),
+                    str(old_item.get('title', '')).lower()).ratio()
+                if ratio >= 0.6 and (match is None or ratio > match[0]):
+                    match = (ratio, j)
+            if match is None and idx < len(prev) and idx not in used \
+                    and item['title'] == '?':
+                match = (0.0, idx)
+            if match is not None:
+                used.add(match[1])
+                old_item = prev[match[1]]
+                if item['title'] == '?' and old_item.get('title'):
+                    item['title'] = old_item['title']
+                old_finish = old_item.get('finish_at')
+                if old_finish and item['finish_at'] and \
+                        abs(old_finish - item['finish_at']) < 1200:
+                    item['finish_at'] = old_finish
+                elif old_finish and not item['finish_at'] and \
+                        old_finish > now and \
+                        now - (prev_info.get('updated_at') or 0) < 7200:
+                    item['finish_at'] = old_finish
+        data[profile] = {'updated_at': now, 'free': free, 'items': items}
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False)
+        _log(f'builders snapshot: free={free}, busy={len(items)}')
+    except Exception as e:
+        _log(f'builders snapshot failed: {e.__class__.__name__}: {e}')
+
+
 def run_tab(vision, cfg, kind, free=None, dry_run=False):
     """Start up to `free` upgrades from one tab. Returns how many were started."""
     _state['next_run'][kind] = time.time() + planner.interval(cfg, INTERVAL_SECONDS)
@@ -298,6 +583,8 @@ def run_tab(vision, cfg, kind, free=None, dry_run=False):
     screen = vision.grab()
     if free is None:
         free = tab_free_count(vision, screen, kind) if kind in ('lab', 'pets', 'bb_lab') else MAX_PER_RUN
+    if kind == 'builders':
+        _save_builder_info(cfg, screen, free, vision)
     if not free:
         _log(f'{kind}: nothing free')
         close_menu(vision)
@@ -386,10 +673,8 @@ def run(vision, cfg, dry_run=False):
         free = vision.read_builders_free()
         reserve = int(cfg.get('AUTO_UPGRADE_KEEP_BUILDERS', 0) or 0)
         free = None if free is None else max(0, free - reserve)
-        if free:
-            total += run_tab(vision, cfg, 'builders', free, dry_run)
-        else:
-            _state['next_run']['builders'] = time.time() + planner.interval(cfg, INTERVAL_SECONDS)
+        # Open the tab even with 0 free builders so /builders stays fresh.
+        total += run_tab(vision, cfg, 'builders', free, dry_run)
     for kind in ('lab', 'pets', 'equipment'):
         if due(cfg, kind):
             total += run_tab(vision, cfg, kind, None if kind != 'equipment' else 1, dry_run)
