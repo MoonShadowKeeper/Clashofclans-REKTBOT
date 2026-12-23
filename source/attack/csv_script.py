@@ -14,6 +14,13 @@
 # attack.geometry.FOUR_SIDES. Index 1 of an INT-EXT vector is at the middle of the side, running to
 # the corner; EXT-INT runs the other way. One "tile" is 8 px at PHMOD's 860x732 frame; at our
 # 1600x900 zoomed-out view the village diamond is ~1.53x larger, so a tile is ~12 px.
+#
+# FIX (23 Dec, forum: "all the spells are placed in the middle only at the very end"): a script only
+# knows the spells it names. Everything else (a Freeze, the Clan Castle's spells, more copies than the
+# script drops) waited until the script was over, 40 s and more after the troops, and then went on the
+# middle all at once. Those spells are now planned when the first troops go in (attack/cards.py) and
+# cast while the script runs. The script's own spells are checked after each drop and tried again, and
+# the bar is read again when a reward card moved the cards.
 import os
 import random
 import time
@@ -22,8 +29,9 @@ import cv2
 import numpy as np
 
 from adb import tap, tap_raw
-from attack.attacklogic import read_battle_snapshot, retap_heroes, set_attack_runtime_settings, wait_before_retap
-from attack import redline
+from attack.attacklogic import (bar_is_full, read_battle_snapshot, retap_heroes, set_attack_runtime_settings,
+                                wait_before_retap)
+from attack import cards, redline
 from attack.geometry import FOUR_SIDES
 
 CSV_DEBUG = True
@@ -35,6 +43,10 @@ SAFE_X_MIN, SAFE_X_MAX = 5, 1595
 SAFE_Y_MIN = 30
 SIEGE_BAR_REGION = (17, 733, 1584, 884)   # fixed_points.TROOP_BAR_REGION
 SIEGE_MIN_SCORE = 0.8
+BAR_CHECK_SECONDS = 4     # during the script: is every card still where it was? (rewards move them)
+CARD_MOVED_PX = 45        # a card is about 125 px wide
+SPELL_LATE_SECONDS = 3    # a planned spell this late is cast between two drops, not only in a WAIT
+EXTRA_COPY_AFTER = 14     # more copies of a spell than the script drops: from here on (s)
 NO_DROP_ZONES = [         # (x1, y1, x2, y2): loot panel, surrender/end-battle buttons
     (0, 40, 240, 250),
     (0, 620, 240, 900),
@@ -273,13 +285,89 @@ class CsvAttack:
         self.use_redline = True
         self.depths = None
         self.outer_vectors = {}    # same vectors on the outer edges: fallback for refused taps
+        self._bar_checked = 0.0
+        self._planned = False      # the spells the script does not drop itself are queued
+        self._at = 0               # line of the script being run
+        self._spell = None         # drops of one spell in a row: checked together, after the last one
+        self._scrolls = False      # more cards than the bar shows: reading its other pages moves it
 
     # ---- setup
     def read_bar(self):
+        before = dict(self.tabs)
         self.tabs = self.v.detect_tabs()
+        shifts = sorted(int(self.tabs[k][0]) - int(before[k][0]) for k in self.tabs if k in before)
+        self._moved = shifts[len(shifts) // 2] if shifts else 0
+        for hero in self.deployed_heroes:            # a hero on the map no longer looks like its card
+            name = hero['name']
+            if name not in self.tabs and name in before:
+                self.tabs[name] = (int(before[name][0]) + self._moved, before[name][1])
         self.counts = read_battle_snapshot(self.v, self.tabs, prefixes=('troop_', 'event_', 'spell_'))
         self.last_tab = None
         self._siege_cache = None
+
+    def _sync_bar(self, key=None):
+        """Every few seconds, before a drop (of `key`) and while waiting: pick a reward that is waiting, and read the bar again when
+        the cards moved. FIX (23 Dec): after a reward card the rest of the script tapped wrong cards."""
+        if self.dry_run or time.time() - self._bar_checked < BAR_CHECK_SECONDS:
+            return
+        self._bar_checked = time.time()
+        self._check_spell()
+        moved = cards.claim_reward(self.v)
+        slots = (getattr(self.v, 'tab_matches', {}) or {}).get(key) or []
+        if not moved and key in self.tabs and len(slots) < 2:      # its twin next to it is not a move
+            x = int(self.tabs[key][0])
+            hit = cards._match_near(self.v, key, x)
+            # not recognised (used up, or shown differently): it did not move as far as anyone can tell
+            moved = hit is not None and abs(hit[0] - x) > CARD_MOVED_PX
+        if not moved:
+            return
+        self.read_bar()
+        self._bar_checked = time.time()
+        if abs(self._moved) > CARD_MOVED_PX:
+            print(f'[CSV] The cards moved by {self._moved} px, bar read again')
+
+    def _spells_in_script(self):
+        """{spell tab: copies the script still drops from here on}."""
+        out = {}
+        for cmd, values in self.script['lines'][self._at + 1:]:
+            key = TROOP_TABS.get(values[3]) if cmd == 'DROP' else None
+            if key and key.startswith('spell_'):
+                vectors = sum(1 for n in values[0].split('-') if n in self.vectors)
+                out[key] = out.get(key, 0) + _range(values[2], 1)[1] * vectors
+        return out
+
+    def _troops_are_in(self):
+        """The first troops were dropped: the spell clock starts, and every spell the script does not
+        drop itself gets its moment now."""
+        if self._planned or self.dry_run:
+            return
+        self._planned = True
+        try:
+            _name, middle, _corner = _half_side(self.main_side + '-UP')
+            edge = _EDGE_INDEX[self.main_side]
+            if self.depths:
+                middle = redline.shift_point(edge, self.depths[edge], middle)
+            cards.set_side(getattr(self.v, 'last_th_pos', None), FOUR_SIDES[edge], middle)
+            cards.started()
+            self._scrolls = bar_is_full(self.v, self.tabs)     # spells beyond the right edge count too
+            cards.plan_spells(self.v, self._spells_in_script(), EXTRA_COPY_AFTER, self._scrolls)
+            if self._scrolls:
+                self.read_bar()
+        except Exception as e:
+            print(f'[CSV] Spells the script does not use were not planned: {e.__class__.__name__}: {e}')
+
+    def _cast_due(self, late=0.0):
+        """Cast the planned spells whose moment has come (at least `late` s ago)."""
+        if self.dry_run or not cards.overdue(late):
+            return
+        self._check_spell()
+        try:
+            cards.tick(self.v)
+        except Exception as e:
+            print(f'[CSV] A planned spell was not cast: {e.__class__.__name__}: {e}')
+        self.last_tab = None                         # another card is selected now
+        if self._scrolls:
+            self.v.detect_tabs()                     # both slots of a spell, as the first page shows them
 
     def choose_main_side(self):
         side_vals = self.script['side'] + [''] * 8
@@ -386,10 +474,16 @@ class CsvAttack:
         delay_point = _range(values[4])
         delay_change = _range(values[5])
         sleep_after = _range(values[6])
+        if self._spell and self._tab_for(troop) != self._spell['key']:
+            self._check_spell()
         if troop == 'REMAIN':
             self.drop_remaining(vec_names, idx)
             return
+        self._cast_due(SPELL_LATE_SECONDS)
         key = self._tab_for(troop)
+        if key:
+            self._sync_bar(key)
+            key = self._tab_for(troop)
         if not key:
             if troop not in self.missing:
                 self.missing.add(troop)
@@ -407,6 +501,12 @@ class CsvAttack:
             self._sleep_ms(_pick(sleep_after))
             return
         per_point, extra = divmod(qty, len(idx))
+        if key.startswith('spell_') and not self.dry_run:
+            points = [p for pos, index in enumerate(idx) for vec in vectors
+                      for p in [self._point(vec, index)] * (per_point + (1 if pos < extra else 0)) if p]
+            self._cast(key, points, _pick(delay_point))
+            self._sleep_ms(_pick(sleep_after))
+            return
         before = self.counts.get(key)
         self._select(key)
         for pos, index in enumerate(idx):
@@ -424,7 +524,70 @@ class CsvAttack:
             tapped = min(before, sum(per_point + (1 if pos < extra else 0) for pos in range(len(idx)))
                          * len(vectors))
             self._redeploy_refused(key, before - tapped, vec_names, idx)
+        if key.startswith(('troop_', 'event_')):
+            self._troops_are_in()
         self._sleep_ms(_pick(sleep_after))
+
+    def _spell_slots(self, key):
+        """[(position, copies)] of a spell: the army's own slot and the Clan Castle's. Copies is None
+        when a card that still has its colours shows no readable number."""
+        from attack.lootmax import _card_is_grey
+        frame = self.v.grab()
+        out = []
+        for p in (getattr(self.v, 'tab_matches', {}) or {}).get(key) or [self.tabs[key]]:
+            n = self.v.read_troop_count(p, frame)
+            if n is None and not _card_is_grey(frame, p[0], p[1]):
+                out.append((p, None))
+            else:
+                out.append((p, max(0, int(n or 0))))
+        return out
+
+    def _cast(self, key, points, delay_ms):
+        """Cast a spell on `points`, one copy each, from both slots a spell can have. FIX (23 Dec): the
+        taps were never checked (see _check_spell) and only the first slot was used."""
+        group = self._spell
+        if not group:
+            group = self._spell = {'key': key, 'slots': [list(s) for s in self._spell_slots(key)],
+                                   'points': [], 'slot': None}
+            group['have'] = sum(n or 0 for _p, n in group['slots'])
+        for point in points:
+            slot = next((s for s in group['slots'] if s[1] is None or s[1] > 0), None)
+            if slot is None:
+                print(f'[CSV] {key[6:]}: none left for this drop')
+                break
+            if group['slot'] is not slot or self.last_tab != key:
+                tap(int(slot[0][0]), int(slot[0][1]))
+                time.sleep(0.2)
+                group['slot'] = slot
+                self.last_tab = key
+            self._tap_n(point, 1, max(120, delay_ms))
+            if slot[1] is not None:              # None: no number to go by, tapped as the script says
+                slot[1] -= 1
+            group['points'].append(point)
+        self.counts[key] = sum(n or 0 for _p, n in group['slots'])
+
+    def _check_spell(self):
+        """After the last drop of a spell: did the count go down? What did not go in is tried once more."""
+        group, self._spell = self._spell, None
+        if not group or not group['points'] or any(n is None for _p, n in group['slots']):
+            return
+        key = group['key']
+        time.sleep(0.3)
+        slots = self._spell_slots(key)
+        missed = len(group['points']) - (group['have'] - sum(n or 0 for _p, n in slots))
+        if missed <= 0:
+            return
+        print(f'[CSV] {missed}x {key[6:]} did not go in, trying again')
+        todo = group['points'][-missed:]
+        for pos, n in slots:
+            if not n or not todo:
+                continue
+            tap(int(pos[0]), int(pos[1]))
+            time.sleep(0.4)
+            for _ in range(min(n, len(todo))):
+                self._tap_n(todo.pop(0), 1, 200)
+        self.last_tab = None
+        self.counts[key] = max(0, sum(n or 0 for _p, n in slots) - missed)
 
     def _bar_count(self, key):
         """Troops of `key` still in the bar (None when the count cannot be read)."""
@@ -474,6 +637,7 @@ class CsvAttack:
             for i in range(count):
                 self._tap_n(points[i % len(points)], 1, 40)
             self._redeploy_refused(key, 0, vec_names, idx)
+        self._troops_are_in()
 
     def _deploy_single(self, key, point):
         print(f'[CSV] {key} at {point}')
@@ -513,13 +677,16 @@ class CsvAttack:
             print(f'[CSV] WAIT {values[0]}: break condition "{values[1]}" is not supported, waiting the full time')
         if self.dry_run:
             return
+        self._check_spell()
         deadline = time.time() + ms / 1000.0
         while time.time() < deadline:
             if self.v.is_battle_end():
                 print('[CSV] Battle ended during WAIT, stopping script')
                 self.ended = True
                 return
-            time.sleep(0.5)
+            self._sync_bar()
+            self._cast_due()
+            time.sleep(max(0.0, min(0.5, deadline - time.time())))
 
     # ---- main
     def run(self):
@@ -531,7 +698,7 @@ class CsvAttack:
               f'{len(self.vectors)} vectors on the {line}')
         if CSV_DEBUG or self.dry_run:
             self.save_debug_image()
-        for cmd, values in self.script['lines']:
+        for self._at, (cmd, values) in enumerate(self.script['lines']):
             if self.ended:
                 break
             if cmd == 'DROP':
@@ -539,7 +706,9 @@ class CsvAttack:
             elif cmd == 'WAIT':
                 self.wait(values)
             elif cmd == 'RECALC':
+                self._check_spell()
                 self.read_bar()
+        self._check_spell()
         if self.deployed_heroes and not self.dry_run and not self.ended:
             wait_before_retap(2.0)
             retap_heroes(self.tabs, self.deployed_heroes)

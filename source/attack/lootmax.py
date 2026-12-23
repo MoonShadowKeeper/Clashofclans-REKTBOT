@@ -158,8 +158,27 @@ def _card_is_grey(frame, x, y):
     return float((cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)[..., 1] > 80).mean()) < 0.15
 
 
-def _count_label_runs(vision, frame, tab_y):
-    """(left, right) pixel columns of every white count label in the troop bar."""
+def _card_kind(frame, x):
+    """'spell' or 'troop' by the colour of the strip along the top of a card, 'used' when that strip is
+    grey, None when it is none of them. Measured on saved battles (23 Dec): spells hue 126, troops 105,
+    super troops 179, siege-like and special troops 60, always. A Clan Castle card has a white + there."""
+    import cv2
+    strip = frame[752:768, max(0, int(x) - 45):max(1, int(x) - 2)]
+    if strip.size == 0:
+        return None
+    hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(int)
+    h, s, v = hsv[:, 0], hsv[:, 1], hsv[:, 2]
+    vivid = (s >= 100) & (v >= 130)
+    if (vivid & (h >= 122) & (h <= 130)).mean() >= 0.35:
+        return 'spell'
+    if (vivid & (((h >= 101) & (h <= 109)) | ((h >= 55) & (h <= 66)) | (h >= 176) | (h <= 2))).mean() >= 0.5:
+        return 'troop'
+    return 'used' if ((s < 40) & (v < 130)).mean() >= 0.8 else None
+
+
+def _count_label_runs(vision, frame, tab_y, bright_art=False):
+    """(left, right) pixel columns of every white count label in the troop bar. `bright_art`: also those
+    with white right below them (the lightning on a spell card), to be checked by the caller."""
     import cv2
     import numpy as np
     import fixed_points as fp
@@ -176,7 +195,9 @@ def _count_label_runs(vision, frame, tab_y):
     label_rows = y2 - y1
     # a count label is short: white that carries on below it is something else (the "!" on an empty
     # Clan Castle / siege card, the white frame round the selected card)
-    cols = ((mask[:label_rows] > 0).sum(axis=0) >= 3) & ((mask[label_rows + 4:] > 0).sum(axis=0) < 3)
+    cols = (mask[:label_rows] > 0).sum(axis=0) >= 3
+    if not bright_art:
+        cols = cols & ((mask[label_rows + 4:] > 0).sum(axis=0) < 3)
     runs, start, end, gap = [], None, 0, 0
     for x, on in enumerate(list(cols) + [False] * 12):
         if on:
@@ -212,7 +233,10 @@ def find_unknown_cards(vision, tabs, frame):
     spells = [x for n, x, _y in known if n.startswith('spell_')]
     sieges = [x for n, x, _y in known if n.startswith('siege_')]
     found = []
-    for left, right in runs:
+    sure = len(runs)
+    runs += [r for r in _count_label_runs(vision, frame, tab_y, True)
+             if COUNT_LABEL_MIN_W <= r[1] - r[0] <= COUNT_LABEL_MAX_W and r not in runs]
+    for i, (left, right) in enumerate(runs):
         # FIX (14 Dec): white card art (a snow-themed card) gave a "label" inside a recognised card;
         # the card it pointed at was the hero card next to it, read as "9x" and tapped every 12 s for
         # the rest of the battle. A real label of another card can't sit over a recognised card.
@@ -231,7 +255,15 @@ def find_unknown_cards(vision, tabs, frame):
         count = vision.read_troop_count((x, tab_y), frame)
         if not count or count <= 0 or count > 300:
             continue
-        if spells:
+        look = _card_kind(frame, x)
+        if look == 'used' or (i >= sure and look is None):
+            continue                             # white art, not a count label
+        if look == 'spell':
+            # FIX (23 Dec, forum log): a new spell left of the known ones was dropped as a "melee troop"
+            kind = 'spell'
+        elif look == 'troop' and not (heroes and min(heroes) - 40 < x < max(heroes) + 40):
+            kind = 'troop'
+        elif spells:
             kind = 'spell' if x > min(spells) else 'troop'
             if kind == 'troop' and heroes and x > min(heroes) - 40:
                 continue                         # a hero card: tapping it would fire its ability

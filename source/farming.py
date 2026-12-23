@@ -789,24 +789,13 @@ def run_farming(adb, vision, stats, active_config, pause_if_needed,
                     retry_count = 0
                     state = BATTLE_END
                     break
-                if fp.PICK_BATTLE_REWARD_ENABLED:
-                    screen = vision.grab()
-                    pick = vision.match_template(screen, 'pick_battle_reward', fp.PICK_BATTLE_REWARD_THRESHOLD,
-                                                 region=fp.PICK_BATTLE_REWARD_REGION)
-                    pick_end = None if pick else vision.match_template(
-                        screen, 'pick_end_battle_reward', fp.PICK_BATTLE_REWARD_THRESHOLD,
-                        region=fp.PICK_BATTLE_REWARD_REGION)
-                    if pick or pick_end:
-                        print('[BATTLE] Claiming In-Battle rewards')
-                        time.sleep(2)
-                        tap(*(fp.PICK_BATTLE_REWARD_TAP if pick else fp.PICK_END_BATTLE_REWARD_TAP))
-                        # FIX (11 Dec, seen live): a reward can be troops (an x21 card appeared at the
-                        # start of the bar after the attack had finished) and they were never used.
-                        time.sleep(3)
-                        try:                     # reward troops / spells right away
-                            cards.play_bar(vision, 'from the reward')
-                        except Exception as e:
-                            print(f'[DEPLOY] Reward cards not played: {e.__class__.__name__}: {e}')
+                if cards.claim_reward(vision):
+                    # FIX (11 Dec, seen live): a reward can be troops (an x21 card appeared at the
+                    # start of the bar after the attack had finished) and they were never used.
+                    try:                         # reward troops / spells right away
+                        cards.play_bar(vision, 'from the reward')
+                    except Exception as e:
+                        print(f'[DEPLOY] Reward cards not played: {e.__class__.__name__}: {e}')
                 # spells that are due, and every few seconds the whole bar: cards that appeared later
                 if not vision.is_battle_end():
                     cards.in_battle(vision)

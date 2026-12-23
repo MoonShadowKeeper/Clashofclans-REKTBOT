@@ -18,7 +18,12 @@ CG_EDIT_VISUAL_DEBUG = False
 CG_EDIT_VISUAL_DEBUG_DIR = 'logs/cg_edit_debug'
 CG_EDIT_SCROLL_SETTLE_SECONDS = 0.9
 CG_EDIT_POST_REMOVE_SETTLE_SECONDS = 0.6
-CG_EDIT_EXTRA_REMOVALS = 6
+CG_EDIT_EXTRA_REMOVALS = 40              # until the wanted troop fits: 30 archers for one Golem
+CG_NOT_RUNNING_RECHECK_SECONDS = 1800
+EVENTS_BUTTON_REGION = (200, 770, 860, 900)   # the calendar in the bar along the bottom
+EVENTS_WINDOW_REGION = (240, 110, 1360, 860)
+EVENTS_CLOSE = (1320, 66)
+EVENTS_SWIPE = (800, 700, 800, 350, 500)
 # FIX: the attack strategies never deploy Clan Castle troops, so a requested super troop is never
 # used and a cgsuper_* challenge can only end by timing out, blocking every other challenge. After
 # this many attack cycles on the same one it is trashed and skipped for the rest of the session.
@@ -67,6 +72,19 @@ class ClanGames:
         # FIX (stalled super challenges): cycles seen on the active cgsuper_* and the ones given up on
         self._super_cycles = 0
         self._session_skipped = set()
+        self._next_look = 0.0          # Clan Games not running: when to look again
+        self._not_opened = 0           # tries in a row
+        self._restores = {}            # {account: its slot8_restore} while another account plays
+        self._already_in_army = None   # challenge whose troop the player's own army has
+
+    def switch_account(self, last, now):
+        """Each account has its own points and its own army to put back. FIX (23 Dec): the restore of one
+        account's Current Army was applied to the next account."""
+        self._restores[last] = self.slot8_restore
+        self.slot8_restore = self._restores.pop(now, None)
+        self.cg_finished_for_session = False
+        self._already_in_army = None
+        self._next_look, self._not_opened = 0.0, 0
 
     # ------------------------------------------------------------------ FIX: slot-8 army restore
     # With SELECTED_ARMY_SLOT == 8 ("Current Army") there is no saved recipe to re-select, so the
@@ -74,6 +92,7 @@ class ClanGames:
     # troops) on every troop/spell challenge. Edits are now recorded and reversed in place.
     ROW_TILE_SCALE = 0.80                      # army-row tiles are 0.8x the picker templates
     ROW_MINUS_OFFSET = (37, -36)               # minus button relative to an army-row tile centre
+    ROW_TILE_STEP = 128                        # px from one army-row tile to the next
     TROOP_ROW_REGION = (690, 230, 1570, 370)   # army row with the troop picker open
     SPELL_ROW_REGION = (690, 345, 1570, 485)   # army row with the spell picker open
 
@@ -90,10 +109,9 @@ class ClanGames:
         return cv2.resize(gray, None, fx=self.ROW_TILE_SCALE, fy=self.ROW_TILE_SCALE,
                           interpolation=cv2.INTER_AREA)
 
-    def _identify_row_tile(self, minus_point):
+    def _identify_row_tile(self, minus_point, spells):
         """Template key of the troop/spell whose army-row minus button is at minus_point."""
-        prefix = 'edit_armyspell_' if minus_point in (fp.EDIT_ARMY_SPELL_REMOVE1,
-                                                      fp.EDIT_ARMY_SPELL_REMOVE2) else 'edit_army_'
+        prefix = 'edit_armyspell_' if spells else 'edit_army_'
         cx = minus_point[0] - self.ROW_MINUS_OFFSET[0]
         cy = minus_point[1] - self.ROW_MINUS_OFFSET[1]
         screen = self.vision.grab()
@@ -111,15 +129,29 @@ class ClanGames:
                 best_key, best_score = key, score
         return best_key if best_score >= 0.8 else None
 
-    def _record_removal(self, minus_point):
-        if self._edit_log is None:
-            return
-        key = self._identify_row_tile(minus_point)
-        if key:
-            self._edit_log[key] = self._edit_log.get(key, 0) + 1
-        else:
-            print('[CLAN GAME]Could not identify removed unit; restore will be incomplete')
-            self._edit_log['?'] = self._edit_log.get('?', 0) + 1
+    def _remove_one(self, point):
+        """Take one unit out of the open army. False when there is none to take.
+
+        FIX (23 Dec): the "Current Army" has no saved copy, so there only units the bot can tell apart
+        are taken (it has to put them back). A Super Troop has no picture: the next card is used."""
+        if self._edit_log is None or not self._is_current_army_slot():
+            if not self._edit_slot_filled(point):
+                return False
+            tap(*point)
+            return True
+        spells = point in (fp.EDIT_ARMY_SPELL_REMOVE1, fp.EDIT_ARMY_SPELL_REMOVE2)
+        right = (self.SPELL_ROW_REGION if spells else self.TROOP_ROW_REGION)[2]
+        x, y = point
+        while x < right:
+            if not self._edit_slot_filled((x, y)):
+                break
+            key = self._identify_row_tile((x, y), spells)
+            if key:
+                self._edit_log[key] = self._edit_log.get(key, 0) + 1
+                tap(x, y)
+                return True
+            x += self.ROW_TILE_STEP
+        return False
 
     def _find_row_tile(self, key, region):
         tpl = self._row_template(key)
@@ -133,7 +165,7 @@ class ClanGames:
         return (x1 + loc[0] + tpl.shape[1] // 2, y1 + loc[1] + tpl.shape[0] // 2)
 
     def _rewind_picker(self):
-        for _ in range(4):
+        for _ in range(7):                     # the search goes further than it used to
             swipe(*fp.EDIT_ARMY_TROOP_SWIPE_BACK)
             time.sleep(0.35)
         time.sleep(0.5)
@@ -252,15 +284,56 @@ class ClanGames:
             return f'[CLAN GAME]Challenge: {pretty}'
         return f'[CLAN GAME]Challenge: {pretty}'
 
+    def _open_from_events(self):
+        """Open Clan Games through the calendar button: True opened, False not running, None unknown.
+
+        FIX (23 Dec, issue 19 "Unable to start"): the Clan Games building looks different per scenery and
+        season and can be hidden behind the buttons. The Events window has a Clan Games card instead."""
+        v = self.vision
+        button = v.match_template_region(EVENTS_BUTTON_REGION, 'ui_events_button', 0.75)
+        if not button:
+            return None
+        tap(*button)
+        time.sleep(2.0)
+        card = False
+        for page in range(3):
+            if page:
+                swipe(*EVENTS_SWIPE)
+                time.sleep(1.0)
+            title = v.match_template_region(EVENTS_WINDOW_REGION, 'cg_event_title', 0.8)
+            if not title:
+                continue
+            card = True
+            # the button of the same card: a card is about 250 px high
+            _x, y = title
+            region = (900, y, EVENTS_WINDOW_REGION[2], min(EVENTS_WINDOW_REGION[3], y + 235))
+            opened = v.match_template_region(region, 'cg_event_open', 0.8)
+            if opened:
+                tap(*opened)
+                time.sleep(3)
+                return True
+        tap(*EVENTS_CLOSE)
+        time.sleep(1.0)
+        return None if card else False
+
     def run(self):
-        if self.cg_finished_for_session:
+        if self.cg_finished_for_session or time.time() < self._next_look:
             return None
-        start_pos = self.vision.find_clan_games_start_scaled()
-        if not start_pos:
-            print('[CLAN GAME]Unable to start')
-            return None
-        tap(*start_pos)
-        time.sleep(3)
+        opened = self._open_from_events()
+        if not opened:
+            start_pos = self.vision.find_clan_games_start_scaled()
+            if not start_pos:
+                self._not_opened += 1
+                why = 'not running now' if opened is False else 'could not be opened'
+                later = ''
+                if self._not_opened >= 2:        # one miss can be a slow window: look again next time
+                    self._next_look = time.time() + CG_NOT_RUNNING_RECHECK_SECONDS
+                    later = f', next look in {CG_NOT_RUNNING_RECHECK_SECONDS // 60} min'
+                print(f'[CLAN GAME]Clan Games: {why}{later}')
+                return None
+            tap(*start_pos)
+            time.sleep(3)
+        self._not_opened = 0
         if self._find_ui('ui_cooldown'):
             print('[CLAN GAME]Cooldown active')
             self._close()
@@ -814,10 +887,8 @@ class ClanGames:
     def _tap_remove(self, point, times):
         pt = point
         for _ in range(times):
-            if not self._edit_slot_filled(pt):
+            if not self._remove_one(pt):
                 return None
-            self._record_removal(pt)  # FIX: slot-8 restore bookkeeping
-            tap(*pt)
             time.sleep(0.15)
         return None
 
@@ -882,7 +953,9 @@ class ClanGames:
         if strategy in ('valkyrie', 'sminion', 'sbarb', 'thrower'):
             self._tap_remove(fp.EDIT_ARMY_SPELL_REMOVE1, count)
             return True
-        return False
+        # any other army (custom script, BArch): one spell out, more only until the new one fits
+        self._tap_remove(fp.EDIT_ARMY_SPELL_REMOVE1, 1)
+        return True
 
     def reset_army_slot(self, adb, active_config):
         adb_dev = adb
@@ -928,6 +1001,8 @@ class ClanGames:
             return False
         if not challenge.startswith('cgarmy_') and not challenge.startswith('cgspell_'):
             return False
+        if challenge == self._already_in_army:
+            return False
         strategy = str(active_config.get('SELECTED_ATTACK_STRATEGY', '')).strip().lower()
         return challenge not in self.CG_EDIT_EXEMPTED_CHALLENGES.get(strategy, [])
 
@@ -962,6 +1037,17 @@ class ClanGames:
                 break
         return (found_pos, last_meta)
 
+    def _challenge_unit_in_army(self, challenge, unit_key, is_spell):
+        """The army in the open editor has the troop or spell already: nothing to change."""
+        if not self._find_row_tile(unit_key, self.SPELL_ROW_REGION if is_spell else self.TROOP_ROW_REGION):
+            return False
+        self._already_in_army = challenge
+        self._edit_log = None
+        print(f'[CLAN GAME]{self._clean_template_name(challenge)} is in the army already')
+        tap(*fp.EDIT_ARMY_DONE)
+        time.sleep(0.4)
+        return True
+
     def apply_cg_edit_if_needed(self, adb, active_config):
         # Temporarily edits the army (Army -> Edit) so that it contains the troop or
         # spell demanded by the active "cgarmy_*" / "cgspell_<n>_<name>" challenge.
@@ -981,21 +1067,25 @@ class ClanGames:
             return False
         if self.cg_army_temp_active:
             return True
+        if challenge == self._already_in_army:
+            return False
         if not self.reset_army_slot(adb, cfg):
             print('[CLAN GAME]Failed to reset army before edit')
             return False
         time.sleep(0.5)
         # Number of troop units to remove from the strategy's army to free space
-        troop_removals = {'edragon': 1, 'dragon': 2, 'valkyrie': 4, 'sminion': 3, 'sbarb': 6, 'thrower': 2}.get(strategy)
-        if troop_removals is None:
-            print('[CLAN GAME]Challenge skipped — unsupported')
-            return False
+        # FIX (23 Dec, issue 19): with a custom script or BArch every troop and spell challenge was started
+        # and then "skipped - unsupported". Any army: one unit out, more below until the new one fits.
+        troop_removals = {'edragon': 1, 'dragon': 2, 'valkyrie': 4, 'sminion': 3, 'sbarb': 6,
+                          'thrower': 2}.get(strategy, 1)
         picker_key = None
         removed_any = False
         self._edit_log = {}  # FIX: record removals for the slot-8 restore
         if is_troop:
             tap(*fp.EDIT_ARMY_TROOP)
-            time.sleep(0.4)
+            time.sleep(0.8)
+            if self._challenge_unit_in_army(challenge, challenge.replace('cgarmy_', 'edit_army_', 1), False):
+                return False
             self._tap_remove(fp.EDIT_ARMY_TROOP_REMOVE1, troop_removals)
             time.sleep(CG_EDIT_POST_REMOVE_SETTLE_SECONDS)
             removed_any = True
@@ -1015,7 +1105,9 @@ class ClanGames:
                 print('[CLAN GAME]Invalid challenge format, skipping')
                 return False
             tap(*fp.EDIT_ARMY_SPELL)
-            time.sleep(0.4)
+            time.sleep(0.8)
+            if self._challenge_unit_in_army(challenge, f'edit_armyspell_{spell_name}', True):
+                return False
             if not self._apply_spell_removals(strategy, spell_count):
                 print('[CLAN GAME]Challenge skipped — unsupported')
                 return False
@@ -1057,10 +1149,8 @@ class ClanGames:
                 # Unlocked but greyed out: remove extra units to make room
                 remove_pt = fp.EDIT_ARMY_SPELL_REMOVE1 if is_spell else fp.EDIT_ARMY_TROOP_REMOVE1
                 for _ in range(CG_EDIT_EXTRA_REMOVALS):
-                    if not self._edit_slot_filled(remove_pt):
+                    if not self._remove_one(remove_pt):
                         break
-                    self._record_removal(remove_pt)  # FIX: slot-8 restore bookkeeping
-                    tap(*remove_pt)
                     time.sleep(0.3)
                     removed_any = True
                     screen = self.vision.grab()
@@ -1097,7 +1187,7 @@ class ClanGames:
             self.cg_army_temp_active = False
             self.cg_army_restore_pending = True
             self.cached_cg_edit_challenge = None
-            print('[CLAN GAME]Army Challenge completed')
+            print('[CLAN GAME]Attack with the challenge army done')
             return None
         return None
 

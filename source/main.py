@@ -235,6 +235,7 @@ def check_and_switch_profile_if_needed(profile_manager, adb, vision, global_conf
     if MAIN_DEBUG:
         print(f'[PROFILE TIMER]Elapsed: {elapsed}s / Interval: {interval}s (Need {interval - elapsed}s more)')
     if force or now - last_profile_switch >= interval:
+        last_profile = active_profiles[current_profile_index]
         current_profile_index = (current_profile_index + 1) % len(active_profiles)
         next_profile = active_profiles[current_profile_index]
         _set_runtime_recovery_state(profile=next_profile)
@@ -259,6 +260,7 @@ def check_and_switch_profile_if_needed(profile_manager, adb, vision, global_conf
             clan_games.cached_cg_edit_challenge = None
             clan_games.cg_army_temp_active = False
             clan_games.cg_army_restore_pending = False
+            clan_games.switch_account(last_profile, next_profile)
         last_profile_switch = time.time()
         pending_under_attack_check = True
         return True

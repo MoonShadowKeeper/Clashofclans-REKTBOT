@@ -11,11 +11,12 @@
 import json
 import os
 
-LANGS = [('en', 'English'), ('ar', 'العربية'), ('de', 'Deutsch'), ('es', 'Español'), ('fr', 'Français'),
-         ('id', 'Bahasa Indonesia'), ('it', 'Italiano'), ('ja', '日本語'), ('ko', '한국어'),
-         ('pt', 'Português (Brasil)'), ('ru', 'Русский'), ('tr', 'Türkçe'), ('vi', 'Tiếng Việt'),
-         ('zh', '简体中文')]
-RTL = {'ar'}                     # written right to left: the window is mirrored
+LANGS = [('en', 'English'), ('ar', 'العربية'), ('de', 'Deutsch'), ('es', 'Español'), ('fa', 'فارسی'),
+         ('fi', 'Suomi'), ('fr', 'Français'), ('hi', 'हिन्दी'), ('id', 'Bahasa Indonesia'), ('it', 'Italiano'),
+         ('ja', '日本語'), ('ko', '한국어'), ('ms', 'Bahasa Melayu'), ('nl', 'Nederlands'), ('no', 'Norsk'),
+         ('pl', 'Polski'), ('pt', 'Português (Brasil)'), ('ru', 'Русский'), ('th', 'ไทย'), ('tr', 'Türkçe'),
+         ('uk', 'Українська'), ('vi', 'Tiếng Việt'), ('zh', '简体中文'), ('tw', '繁體中文')]
+RTL = {'ar', 'fa'}                     # written right to left: the window is mirrored
 LANG_DIR = os.path.join(os.path.dirname(__file__), 'lang')
 
 _state = {'lang': 'en', 'table': {}}

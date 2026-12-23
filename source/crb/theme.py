@@ -81,6 +81,11 @@ _SCRIPT_FONTS = {
            'Noto Sans SC', 'WenQuanYi Micro Hei'],
     'ko': ['Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Noto Sans KR'],
     'ar': ['Segoe UI', 'Tahoma', 'Geeza Pro', 'Noto Sans Arabic', 'Noto Naskh Arabic'],
+    'fa': ['Segoe UI', 'Tahoma', 'Geeza Pro', 'Noto Sans Arabic', 'Noto Naskh Arabic'],
+    'tw': ['Microsoft JhengHei UI', 'Microsoft JhengHei', 'PingFang TC', 'Heiti TC', 'Noto Sans CJK TC',
+           'Noto Sans TC'],
+    'th': ['Leelawadee UI', 'Leelawadee', 'Tahoma', 'Thonburi', 'Noto Sans Thai'],
+    'hi': ['Nirmala UI', 'Mangal', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Noto Sans Devanagari'],
 }
 
 

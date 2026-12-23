@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 from adb import tap
+from attack import cards
 from ui2_zoom import zoom_out
 import fixed_points as fp
 from actions import click_point
@@ -172,18 +173,12 @@ def run_match(adb, vision, cfg, attack_modules, pause_if_needed=None):
     zoom_out()
     time.sleep(0.8)
     try:
-        module.run_attack(adb, vision, ranked_cfg)
+        ended = cards.fight(vision, lambda: module.run_attack(adb, vision, ranked_cfg), BATTLE_TIMEOUT_SECONDS,
+                            pause_if_needed)
     except Exception as e:
         _log(f'Strategy crashed: {e.__class__.__name__}: {e}')
         return 'RECOVERY'
-    start = time.time()
-    while time.time() - start < BATTLE_TIMEOUT_SECONDS:
-        if callable(pause_if_needed):
-            pause_if_needed()
-        if vision.is_battle_end():
-            break
-        time.sleep(1.5)
-    else:
+    if not ended:
         _log('Ranked battle did not end in time')
         return 'RECOVERY'
     stars = vision.detect_battle_end_stars()

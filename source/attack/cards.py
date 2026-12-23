@@ -14,7 +14,8 @@
 #     several copies of one spell are spread in time and to both sides of the troops' path;
 #   * troops go in by role order: tanks, then wall breakers, then damage, then support and healers;
 #   * the whole bar (every page of a scrolling bar) is read again every few seconds while the battle
-#     runs, so a card that appears later is used too.
+#     runs, so a card that appears later is used too;
+#   * the same spell can sit in two slots (the army's own and the Clan Castle's): both count.
 import math
 import time
 
@@ -212,8 +213,9 @@ def spell_target(vision, name, copy_index=0, when=None):
     return _safe(_sideways(p, centre, th, SIDE_SPREAD[copy_index % len(SIDE_SPREAD)]))
 
 
-def queue_spell(name, count, card=None):
-    """Queue `count` more copies of a spell. `card` = (page, x) for a card without a picture."""
+def queue_spell(name, count, card=None, first=None):
+    """Queue `count` more copies of a spell. `card` = (page, x) for a card without a picture. `first`:
+    seconds after the main drop for the first one (default: SPELL_PLAN)."""
     count = int(count or 0)
     if count <= 0:
         return
@@ -221,7 +223,8 @@ def queue_spell(name, count, card=None):
     already = _s['queued'].get(key, 0)
     if already >= count:
         return
-    _kind, first, gap, _depth = spell_plan(name)
+    _kind, usual, gap, _depth = spell_plan(name)
+    first = usual if first is None else first
     t0 = _s['t0'] if _s['t0'] is not None else time.time()
     base = max(time.time(), t0 + first)
     for i in range(already, count):
@@ -234,6 +237,12 @@ def queue_spell(name, count, card=None):
 
 def pending():
     return bool(_s['queue'])
+
+
+def overdue(seconds=0.0):
+    """A queued spell should have been cast at least `seconds` ago."""
+    now = time.time()
+    return any(e['due'] + seconds <= now for e in _s['queue'])
 
 
 # ------------------------------------------------------------------ the bar
@@ -278,6 +287,41 @@ def _rewind(vision):
 def _count(vision, pos):
     n = vision.read_troop_count((int(pos[0]), CARD_Y))
     return int(n) if n and n > 0 else 0
+
+
+def count_spell(vision, name, pos, frame=None):
+    """Copies of a spell on the bar page shown, over both of its slots. FIX (23 Dec, forum): only the
+    best matching slot was counted, so the Clan Castle's Rage was planned after the own ones were gone."""
+    frame = vision.grab() if frame is None else frame
+    slots = (getattr(vision, 'tab_matches', {}) or {}).get(name) or [pos]
+    return sum(max(0, int(vision.read_troop_count((int(p[0]), CARD_Y), frame) or 0)) for p in slots)
+
+
+def plan_spells(vision, own, copies_after, more_pages=False):
+    """Right after the main drop of a script: queue every spell card it does not use itself. `own` =
+    {spell: copies the script drops}; more copies than that come `copies_after` s after the drop."""
+    seen = set()
+    for page in (_pages(vision) if more_pages else [0]):
+        frame = vision.grab()
+        tabs, unknown = _page_cards(vision, frame)
+        for name, pos in tabs.items():
+            if not name.startswith('spell_') or name in seen:
+                continue
+            seen.add(name)
+            _s['where'][name] = (page, int(pos[0]))
+            queue_spell(name, count_spell(vision, name, pos, frame) - own.get(name, 0),
+                        first=copies_after if own.get(name) else None)
+        for x, _y, n, kind in unknown:
+            if kind == 'spell':
+                _queue_unknown(frame, page, x, n)
+
+
+def _queue_unknown(frame, page, x, n):
+    """Queue a spell card without a picture; its look is kept, to find it again when the bar moved."""
+    key = f'spell_unknown@{page}:{x}'
+    if key not in _s['patch']:
+        _s['patch'][key] = frame[740:890, max(0, int(x) - 50):int(x) + 50].copy()
+    queue_spell('spell_unknown', n + _s['cast_on'].get(key, 0), card=(page, x))
 
 
 def _pages(vision):
@@ -410,7 +454,7 @@ def play_bar(vision, label='still in the bar'):
                         break                    # the next scan looks again
                     _s['dead'].add(_dead_key(page, name, pos))      # one siege machine per battle
                 continue
-            n = _count(vision, pos)
+            n = count_spell(vision, name, pos, frame) if name.startswith('spell_') else _count(vision, pos)
             if not n or _dead_key(page, name, pos) in _s['dead']:
                 continue
             if name.startswith('spell_'):
@@ -427,10 +471,7 @@ def play_bar(vision, label='still in the bar'):
             if _dead_key(page, None, (x, y)) in _s['dead']:
                 continue
             if kind == 'spell':
-                key = f'spell_unknown@{page}:{x}'
-                if key not in _s['patch']:
-                    _s['patch'][key] = frame[740:890, max(0, int(x) - 50):int(x) + 50].copy()
-                queue_spell('spell_unknown', n + _s['cast_on'].get(key, 0), card=(page, x))
+                _queue_unknown(frame, page, x, n)
             else:
                 troops.append((None, (x, y), n))
         if troops:
@@ -484,9 +525,13 @@ def _find_card(vision, entry):
         if not _go(vision, page):
             return None
         tabs = vision.detect_tabs() or {}
-        if name in tabs and _count(vision, tabs[name]):
-            _s['where'][name] = (page, int(tabs[name][0]))
-            return tabs[name]
+        if name in tabs:
+            frame = vision.grab()
+            slots = (getattr(vision, 'tab_matches', {}) or {}).get(name) or [tabs[name]]
+            for pos in slots:                        # the second slot when the first one is used up
+                if (vision.read_troop_count((int(pos[0]), CARD_Y), frame) or 0) > 0:
+                    _s['where'][name] = (page, int(pos[0]))
+                    return pos
     return None
 
 
@@ -531,7 +576,8 @@ def tick(vision):
             continue
         tap(int(pos[0]), int(pos[1]))
         time.sleep(0.35)
-        for p in points:
+        # no more taps than this slot holds: the other copies are in the second slot (the next tick)
+        for p in points[:max(1, before)]:
             tap_raw(*p)
             time.sleep(0.3)
         time.sleep(0.4)
@@ -572,6 +618,60 @@ def tick(vision):
         done = True
     _go(vision, 0)                                       # back to the first page
     return done
+
+
+def claim_reward(vision):
+    """Pick the reward when the in-battle "Pick a Reward!" window is open. True when it was (the
+    reward can add a card at the start of the bar: every card then sits one place further right)."""
+    import fixed_points as fp
+    if not fp.PICK_BATTLE_REWARD_ENABLED:
+        return False
+    screen = vision.grab()
+    pick = vision.match_template(screen, 'pick_battle_reward', fp.PICK_BATTLE_REWARD_THRESHOLD,
+                                 region=fp.PICK_BATTLE_REWARD_REGION)
+    pick_end = None if pick else vision.match_template(
+        screen, 'pick_end_battle_reward', fp.PICK_BATTLE_REWARD_THRESHOLD, region=fp.PICK_BATTLE_REWARD_REGION)
+    if not pick and not pick_end:
+        return False
+    print('[BATTLE] Claiming In-Battle rewards')
+    time.sleep(2)
+    tap(*(fp.PICK_BATTLE_REWARD_TAP if pick else fp.PICK_END_BATTLE_REWARD_TAP))
+    time.sleep(3)
+    return True
+
+
+def fight(vision, attack, timeout, pause=None):
+    """A whole battle for the modes with their own loop (war, ranked): `attack()` deploys, then the
+    planned spells, rewards and late cards are played until the end screen. False when the battle did
+    not end in `timeout` s. FIX (23 Dec): those loops only waited, so every spell the strategies had
+    planned since 2.1.21 stayed in the bar."""
+    reset()
+    vision.last_th_pos = None
+    vision.last_th_name = None
+    begin = time.time()
+    try:
+        attack()
+        started(seconds_ago=max(0.0, time.time() - begin - 4))
+        try:
+            play_bar(vision, 'left over or beyond the end of the bar')
+        except Exception as e:
+            print(f'[ATTACK] Cards left in the bar were not played: {e.__class__.__name__}: {e}')
+        begin = time.time()
+        while time.time() - begin < timeout:
+            if callable(pause):
+                pause()
+            if vision.is_battle_end():
+                return True
+            try:
+                if claim_reward(vision):
+                    play_bar(vision, 'from the reward')
+                in_battle(vision)
+            except Exception as e:               # a card that fails must not end the battle's handling
+                print(f'[DEPLOY] Late cards not played: {e.__class__.__name__}: {e}')
+            time.sleep(1.5)
+        return False
+    finally:
+        stop()
 
 
 def in_battle(vision):

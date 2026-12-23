@@ -6,6 +6,23 @@ Under *Fixed*, an entry usually names the problem that was fixed. The newest ver
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.25] - 2026-12-23
+
+### Added
+- Ten more languages: Persian, Chinese (Traditional), Dutch, Finnish, Hindi, Malay, Norwegian, Polish, Thai and Ukrainian (24 in all). Persian is shown right to left.
+- Remove obstacles now works on trees, pines, bushes and trunks. Event obstacles such as Christmas trees are left alone.
+
+### Fixed
+- Custom Script attacks: spells the script does not use (Freeze, the Clan Castle's spells, extra copies) were all cast in the middle at the very end. They are now cast while the troops fight.
+- The same spell in two cards (your own and the Clan Castle's) was counted and used as one.
+- A reward picked during a battle moves the cards; the rest of the script then used the wrong ones.
+- Spells left over in Clan War and Ranked battles were never cast.
+- Clan War: "No war attacks remaining" switched war attacks off for every account until the app was restarted, and the recommended target was only looked for at the top of the enemy map. Every reason for not attacking is now in the log.
+- Clan Games "Unable to start": they are now opened from the Events window.
+- Clan War attacks used are remembered when the bot is restarted, so the limit per war holds.
+- Clan Games troop and spell challenges were skipped as "unsupported" with a Custom Script or BArch army.
+- With several accounts, the army changed for a Clan Games challenge could be put back on the wrong account.
+
 ## [2.1.24] - 2026-12-22
 
 ### Added
@@ -239,6 +256,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Installers for Windows, macOS and Linux.
 - More reliable: reconnects when the emulator drops, restarts a frozen emulator, Stop is instant and safe.
 
+[2.1.25]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.25
 [2.1.24]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.24
 [2.1.23]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.23
 [2.1.22]: https://github.com/PriyanshuGeTRekT/Clashofclans-REKTBOT/releases/tag/v2.1.22
