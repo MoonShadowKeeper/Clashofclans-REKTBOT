@@ -68,9 +68,11 @@ def builders_text(profile):
     free = info.get('free')
     if free:
         lines.append(f'Free builders: {free}')
+    elif free is None:
+        lines.append('Free builders: unknown (counter could not be read)')
     items = sorted(info.get('items') or [],
                    key=lambda i: i.get('finish_at') or float('inf'))
-    if not items and not free:
+    if not items and free == 0:
         lines.append('All builders are busy, but the times could not be read.')
     for i, item in enumerate(items):
         title = item.get('title') or '?'

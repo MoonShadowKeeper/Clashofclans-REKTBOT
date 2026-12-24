@@ -572,8 +572,15 @@ def _save_builder_info(cfg, screen, free, vision=None):
         _log(f'builders snapshot failed: {e.__class__.__name__}: {e}')
 
 
-def run_tab(vision, cfg, kind, free=None, dry_run=False):
-    """Start up to `free` upgrades from one tab. Returns how many were started."""
+def run_tab(vision, cfg, kind, free=None, dry_run=False, snapshot_free=None):
+    """Start up to `free` upgrades from one tab. Returns how many were started.
+
+    For builders, `free` is the count upgrades may use after applying the
+    reserve, while `snapshot_free` is the raw counter reported by /builders.
+    A builders count of None means the counter could not be read: snapshot
+    that unknown state, but never fall back to starting upgrades, which
+    could spend builders the user explicitly reserved.
+    """
     _state['next_run'][kind] = time.time() + planner.interval(cfg, INTERVAL_SECONDS)
     if not open_menu(vision):
         _log('Build menu did not open')
@@ -581,10 +588,17 @@ def run_tab(vision, cfg, kind, free=None, dry_run=False):
     tap(*TABS[kind])
     time.sleep(1.2)
     screen = vision.grab()
-    if free is None:
-        free = tab_free_count(vision, screen, kind) if kind in ('lab', 'pets', 'bb_lab') else MAX_PER_RUN
     if kind == 'builders':
-        _save_builder_info(cfg, screen, free, vision)
+        _save_builder_info(cfg, screen,
+                           free if snapshot_free is None else snapshot_free,
+                           vision)
+        if free is None:
+            _log('builders: free-builder counter could not be read; '
+                 'skipping upgrades so reserved builders stay free')
+            close_menu(vision)
+            return 0
+    elif free is None:
+        free = tab_free_count(vision, screen, kind) if kind in ('lab', 'pets', 'bb_lab') else MAX_PER_RUN
     if not free:
         _log(f'{kind}: nothing free')
         close_menu(vision)
@@ -670,11 +684,13 @@ def run(vision, cfg, dry_run=False):
     total = 0
     planner.note_home_screen(cfg, vision)
     if due(cfg, 'builders'):
-        free = vision.read_builders_free()
+        raw_free = vision.read_builders_free()
         reserve = int(cfg.get('AUTO_UPGRADE_KEEP_BUILDERS', 0) or 0)
-        free = None if free is None else max(0, free - reserve)
-        # Open the tab even with 0 free builders so /builders stays fresh.
-        total += run_tab(vision, cfg, 'builders', free, dry_run)
+        free = None if raw_free is None else max(0, raw_free - reserve)
+        # Open the tab even with 0 usable builders so /builders stays fresh.
+        # Report the raw counter; only upgrades see the reserve subtracted.
+        total += run_tab(vision, cfg, 'builders', free, dry_run,
+                         snapshot_free=raw_free)
     for kind in ('lab', 'pets', 'equipment'):
         if due(cfg, kind):
             total += run_tab(vision, cfg, kind, None if kind != 'equipment' else 1, dry_run)
